@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glass of Water Benchmark</title>
+<meta name="description" content="Five AI models write a photorealistic WebGL2 path tracer from one prompt.">
+<style>
+  :root { --bg:#f5f1ea; --ink:#2a211a; --soft:#6b5d50; --line:#ddd2c4; --card:#fffdf9; --link:#8a4b12; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191512; --ink:#f1e8dc; --soft:#b3a496; --line:#3a3029; --card:#221c18; --link:#e9a866; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:1160px; margin:0 auto; padding:56px 24px 72px; }
+  h1 { font:600 clamp(2rem,5vw,3.1rem)/1.1 Georgia,"Times New Roman",serif; margin:0 0 14px; }
+  .intro { max-width:62ch; margin:0 0 8px; }
+  .note { max-width:62ch; margin:0 0 36px; color:var(--soft); font-size:15px; }
+  ul { list-style:none; margin:0; padding:0; display:grid; gap:24px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; padding-bottom:16px; }
+  .shot img { display:block; width:100%; height:auto; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 16px 0; }
+  h2 { font-size:19px; margin:0; } h2 a { color:inherit; text-decoration:none; }
+  .score { font-weight:700; font-size:19px; font-variant-numeric:tabular-nums; white-space:nowrap; } .score small { font-weight:400; font-size:13px; color:var(--soft); }
+  .card p { margin:6px 16px 0; font-size:15px; color:var(--soft); }
+  a { color:var(--link); } a:focus-visible { outline:3px solid var(--link); outline-offset:2px; }
+  .links { display:flex; flex-wrap:wrap; gap:6px 18px; }
+  footer { margin-top:40px; font-size:15px; color:var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Glass of Water Benchmark</h1>
+  <p class="intro">Five AI models got the same prompt: write a photorealistic path tracer that draws a glass of water with a pencil in it, in one HTML file. These are the scenes they delivered, unedited.</p>
+  <p class="note">The scenes are heavy on the GPU, so open one at a time on a computer with a dedicated graphics card. The first load can take up to about 30 seconds. Drag to rotate, scroll to zoom.</p>
+  <ul>
+    <li class="card">
+      <a class="shot" href="results/opus-5.6-high/"><img src="assets/thumbs/opus-5.6-high.jpg" width="720" height="608" alt="Glass of water with a pencil, rendered by Claude Opus 5.6"></a>
+      <div class="row"><h2><a href="results/opus-5.6-high/">Claude Opus 5.6</a></h2><span class="score">95<small>/100</small></span></div>
+      <p>It checked its lighting against a brute-force render.</p>
+      <p class="links"><a href="results/opus-5.6-high/">Open the scene</a><a href="https://github.com/YYalcinoz/glass-of-water-benchmark/blob/main/results/opus-5.6-high/report.md">Read the report</a></p>
+    </li>
+    <li class="card">
+      <a class="shot" href="results/gpt-6.3-astra-high/"><img src="assets/thumbs/gpt-6.3-astra-high.jpg" width="720" height="608" alt="Glass of water with a pencil, rendered by GPT-6.3 Astra"></a>
+      <div class="row"><h2><a href="results/gpt-6.3-astra-high/">GPT-6.3 Astra</a></h2><span class="score">93<small>/100</small></span></div>
+      <p>The smoothest scene to move around in.</p>
+      <p class="links"><a href="results/gpt-6.3-astra-high/">Open the scene</a><a href="https://github.com/YYalcinoz/glass-of-water-benchmark/blob/main/results/gpt-6.3-astra-high/report.md">Read the report</a></p>
+    </li>
+    <li class="card">
+      <a class="shot" href="results/sonnet-5.6-high/"><img src="assets/thumbs/sonnet-5.6-high.jpg" width="720" height="608" alt="Glass of water with a pencil, rendered by Claude Sonnet 5.6"></a>
+      <div class="row"><h2><a href="results/sonnet-5.6-high/">Claude Sonnet 5.6</a></h2><span class="score">93<small>/100</small></span></div>
+      <p>Books, a vase and a painting in the background.</p>
+      <p class="links"><a href="results/sonnet-5.6-high/">Open the scene</a><a href="https://github.com/YYalcinoz/glass-of-water-benchmark/blob/main/results/sonnet-5.6-high/report.md">Read the report</a></p>
+    </li>
+    <li class="card">
+      <a class="shot" href="results/gemini-helium-high/"><img src="assets/thumbs/gemini-helium-high.jpg" width="720" height="608" alt="Glass of water with a pencil, rendered by Gemini Helium"></a>
+      <div class="row"><h2><a href="results/gemini-helium-high/">Gemini Helium</a></h2><span class="score">79<small>/100</small></span></div>
+      <p>The fastest run. The pencil lost its body to a one-line bug.</p>
+      <p class="links"><a href="results/gemini-helium-high/">Open the scene</a><a href="https://github.com/YYalcinoz/glass-of-water-benchmark/blob/main/results/gemini-helium-high/report.md">Read the report</a></p>
+    </li>
+    <li class="card">
+      <a class="shot" href="results/deepseek-v4.1-flash-high/"><img src="assets/thumbs/deepseek-v4.1-flash-high.jpg" width="720" height="608" alt="Glass of water with a pencil, rendered by DeepSeek V4.1 Flash"></a>
+      <div class="row"><h2><a href="results/deepseek-v4.1-flash-high/">DeepSeek V4.1 Flash</a></h2><span class="score">75<small>/100</small></span></div>
+      <p>Look for the hard line and circle on the table.</p>
+      <p class="links"><a href="results/deepseek-v4.1-flash-high/">Open the scene</a><a href="https://github.com/YYalcinoz/glass-of-water-benchmark/blob/main/results/deepseek-v4.1-flash-high/report.md">Read the report</a></p>
+    </li>
+  </ul>
+  <footer>Each model ran once, so a gap of a few points is a tie. <a href="https://github.com/YYalcinoz/glass-of-water-benchmark">Scores, method and limitations are on GitHub</a>.</footer>
+</main>
+</body>
+</html>

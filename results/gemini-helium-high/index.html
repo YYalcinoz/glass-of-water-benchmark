@@ -1,0 +1,2681 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sabah Işığı — WebGL2 Path Tracer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #141210;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    color: rgba(255, 250, 242, 0.92);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas {
+    display: block;
+    width: 100%; height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+
+  .hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  .hud.hidden { opacity: 0; }
+  .hud.hidden .interactive { pointer-events: none; }
+
+  .glass-card {
+    background: rgba(22, 19, 16, 0.56);
+    backdrop-filter: blur(14px) saturate(135%);
+    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    border: 1px solid rgba(255, 244, 224, 0.14);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .status-badge {
+    position: fixed;
+    top: 16px; left: 16px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #f2c14e;
+    box-shadow: 0 0 8px rgba(242, 193, 78, 0.75);
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+  }
+  .dot.paused {
+    background: #8c8277;
+    box-shadow: none;
+  }
+  .stats {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 245, 230, 0.66);
+    display: flex;
+    gap: 10px;
+  }
+
+  .controls-wrap {
+    position: fixed;
+    bottom: 16px; right: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .interactive { pointer-events: auto; }
+
+  .hint-pill {
+    position: fixed;
+    bottom: 16px; left: 16px;
+    padding: 7px 12px;
+    font-size: 11px;
+    color: rgba(255, 245, 230, 0.65);
+    border-radius: 999px;
+  }
+
+  .panel-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 248, 236, 0.9);
+    cursor: pointer;
+    border-radius: 999px;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .panel-toggle:hover {
+    background: rgba(34, 29, 24, 0.72);
+    border-color: rgba(255, 244, 224, 0.26);
+  }
+
+  .panel {
+    width: 248px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transform-origin: bottom right;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .panel.collapsed {
+    display: none;
+  }
+  .control-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .control-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: rgba(255, 245, 230, 0.78);
+  }
+  .control-label span:last-child {
+    font-variant-numeric: tabular-nums;
+    color: rgba(242, 193, 78, 0.92);
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(255, 240, 215, 0.18);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: #f4c65a;
+    border: 1px solid rgba(25, 20, 14, 0.7);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: #f4c65a;
+    border: 1px solid rgba(25, 20, 14, 0.7);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .btn {
+    background: rgba(255, 244, 224, 0.08);
+    border: 1px solid rgba(255, 244, 224, 0.14);
+    color: rgba(255, 248, 236, 0.88);
+    font-size: 11px;
+    padding: 6px 4px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover {
+    background: rgba(255, 244, 224, 0.16);
+    border-color: rgba(255, 244, 224, 0.28);
+  }
+
+  .error-banner {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    text-align: center;
+    background: #141210;
+    color: #f4e6d2;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+
+<div class="hud" id="hud">
+  <div class="status-badge glass-card">
+    <div class="title-row">
+      <span class="dot" id="statusDot"></span>
+      <span>Sabah Işığı</span>
+    </div>
+    <div class="stats">
+      <span id="sampleStat">0 kare</span>
+      <span>·</span>
+      <span id="photonStat">0 foton</span>
+      <span>·</span>
+      <span id="fpsStat">-- ms</span>
+    </div>
+  </div>
+
+  <div class="hint-pill glass-card">
+    Sürükle: Döndür &nbsp;•&nbsp; Tekerlek: Yakınlaş &nbsp;•&nbsp; Shift+Sürükle: Kaydır &nbsp;•&nbsp; H: Arayüz
+  </div>
+
+  <div class="controls-wrap">
+    <div class="panel glass-card interactive collapsed" id="panel">
+      <div class="control-row">
+        <div class="control-label"><span>Diyafram (DoF)</span><span id="apertureVal">f/3.3</span></div>
+        <input type="range" id="apertureSlider" min="0" max="0.065" step="0.001" value="0.022" />
+      </div>
+      <div class="control-row">
+        <div class="control-label"><span>Odak Mesafesi</span><span id="focusVal">3.85</span></div>
+        <input type="range" id="focusSlider" min="1.2" max="6.0" step="0.02" value="3.85" />
+      </div>
+      <div class="control-row">
+        <div class="control-label"><span>Pozlama (EV)</span><span id="exposureVal">+0.0</span></div>
+        <input type="range" id="exposureSlider" min="-1.2" max="1.2" step="0.05" value="0.0" />
+      </div>
+      <div class="control-row">
+        <div class="control-label"><span>Güneş Yüksekliği</span><span id="sunElevVal">26°</span></div>
+        <input type="range" id="sunElevSlider" min="15" max="46" step="0.5" value="26" />
+      </div>
+      <div class="control-row">
+        <div class="control-label"><span>Güneş Açısı</span><span id="sunAzimVal">-18°</span></div>
+        <input type="range" id="sunAzimSlider" min="-45" max="20" step="0.5" value="-18" />
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="pauseBtn">Duraklat</button>
+        <button class="btn" id="resetBtn">Sıfırla</button>
+        <button class="btn" id="saveBtn">PNG</button>
+      </div>
+    </div>
+    <button class="panel-toggle glass-card interactive" id="panelToggle">
+      <span>⚙</span><span>Ayarlar</span>
+    </button>
+  </div>
+</div>
+
+<div class="error-banner" id="errorBanner"></div>
+
+<script>
+(() => {
+'use strict';
+
+const canvas = document.getElementById('glcanvas');
+const errorBanner = document.getElementById('errorBanner');
+const hud = document.getElementById('hud');
+const statusDot = document.getElementById('statusDot');
+const sampleStat = document.getElementById('sampleStat');
+const photonStat = document.getElementById('photonStat');
+const fpsStat = document.getElementById('fpsStat');
+
+const panel = document.getElementById('panel');
+const panelToggle = document.getElementById('panelToggle');
+const apertureSlider = document.getElementById('apertureSlider');
+const focusSlider = document.getElementById('focusSlider');
+const exposureSlider = document.getElementById('exposureSlider');
+const sunElevSlider = document.getElementById('sunElevSlider');
+const sunAzimSlider = document.getElementById('sunAzimSlider');
+const apertureVal = document.getElementById('apertureVal');
+const focusVal = document.getElementById('focusVal');
+const exposureVal = document.getElementById('exposureVal');
+const sunElevVal = document.getElementById('sunElevVal');
+const sunAzimVal = document.getElementById('sunAzimVal');
+const pauseBtn = document.getElementById('pauseBtn');
+const resetBtn = document.getElementById('resetBtn');
+const saveBtn = document.getElementById('saveBtn');
+
+function showError(msg) {
+  errorBanner.style.display = 'flex';
+  errorBanner.textContent = msg;
+}
+
+const gl = canvas.getContext('webgl2', {
+  antialias: false,
+  alpha: false,
+  depth: false,
+  stencil: false,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance'
+});
+
+if (!gl) {
+  showError('WebGL2 desteklenmiyor. Lütfen güncel bir tarayıcı ile açın.');
+  return;
+}
+
+const extColorFloat = gl.getExtension('EXT_color_buffer_float');
+const extColorHalf = gl.getExtension('EXT_color_buffer_half_float');
+const extFloatBlend = gl.getExtension('EXT_float_blend');
+const extLinearFloat = gl.getExtension('OES_texture_float_linear');
+const extLinearHalf = gl.getExtension('OES_texture_half_float_linear');
+
+if (!extColorFloat && !extColorHalf) {
+  showError('Kayan noktalı framebuffer (EXT_color_buffer_float) bu cihazda kullanılamıyor.');
+  return;
+}
+
+const USE_F32_ACCUM = !!extColorFloat;
+const USE_F32_CAUSTIC = !!(extColorFloat && extFloatBlend);
+const CAUSTIC_RES = 512;
+const PHOTONS_PER_PASS = 8192;
+const MAX_CAUSTIC_PASSES = USE_F32_CAUSTIC ? 1024 : 320;
+const CAUSTIC_F16_SCALE = USE_F32_CAUSTIC ? 1.0 : (1.0 / 64.0);
+
+// World-space bounding box of caustic map on tabletop (y = 0)
+const CAUSTIC_MIN = [-0.65, -1.25];
+const CAUSTIC_MAX = [ 2.65,  1.95];
+
+// =====================================================================
+// Shared GLSL: Constants, PRNG, Exact Analytic + Hybrid Geometry
+// Shared identically between Photon Caustic Tracer & Path Tracer!
+// =====================================================================
+const SHARED_GLSL = /* glsl */`
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+const float INV_PI = 0.31830988618;
+const float INF = 1e20;
+const float EPS = 0.00055;
+
+// Medium IDs
+const int MED_AIR   = 0;
+const int MED_GLASS = 1;
+const int MED_WATER = 2;
+
+// Surface IDs
+const int SURF_NONE           = -1;
+const int SURF_TABLE          = 0;
+const int SURF_WALL_BACK      = 1;
+const int SURF_WALL_LEFT      = 2;
+const int SURF_WALL_OTHER     = 3;
+const int SURF_WIN_FRAME      = 4;
+const int SURF_GLASS_OUTER    = 5;  // AIR <-> GLASS
+const int SURF_GLASS_RIM      = 6;  // AIR <-> GLASS (torus lip)
+const int SURF_GLASS_INNER_DRY= 7;  // AIR <-> GLASS
+const int SURF_GLASS_INNER_WET= 8;  // WATER <-> GLASS
+const int SURF_WATER_TOP      = 9;  // AIR <-> WATER
+const int SURF_PENCIL_PAINT   = 10;
+const int SURF_PENCIL_WOOD    = 11;
+const int SURF_PENCIL_GRAPHITE= 12;
+const int SURF_PENCIL_FERRULE = 13;
+const int SURF_PENCIL_ERASER  = 14;
+
+// Glass dimensions (1 unit = 10 cm)
+const float GLASS_H       = 1.120;
+const float GLASS_RIM_R   = 0.0155;
+const float GLASS_RIM_Y   = GLASS_H - GLASS_RIM_R; // 1.1045
+const float GLASS_RIM_MAJ = 0.410;                  // outer 0.4255, inner 0.3945 at rim
+const float GLASS_R_OUT_0 = 0.362;
+const float GLASS_R_OUT_1 = GLASS_RIM_MAJ + GLASS_RIM_R;
+const float GLASS_K_OUT   = (GLASS_R_OUT_1 - GLASS_R_OUT_0) / GLASS_RIM_Y;
+const float GLASS_HEEL_R  = 0.024;                  // outer bottom rounded heel
+
+const float GLASS_BASE_Y  = 0.215;                  // thick solid crystal bottom (2.15 cm)
+const float GLASS_R_IN_0  = 0.326;
+const float GLASS_R_IN_1  = GLASS_RIM_MAJ - GLASS_RIM_R;
+const float GLASS_K_IN    = (GLASS_R_IN_1 - GLASS_R_IN_0) / (GLASS_RIM_Y - GLASS_BASE_Y);
+const float GLASS_WELL_R  = 0.068;                  // inner bottom curved fillet radius
+
+// Water level (~63% of inner cavity, ~70% of total height -> more than half full)
+const float WATER_Y       = 0.785;
+const float MENISCUS_H    = 0.026;
+const float MENISCUS_P_H  = 0.009;                  // tiny capillary rise on pencil
+
+// Room & Window dimensions
+const float ROOM_BACK_Z   = -1.95;
+const float ROOM_LEFT_X   = -2.15;
+const float ROOM_RIGHT_X  =  4.40;
+const float ROOM_FRONT_Z  =  4.80;
+const float ROOM_CEIL_Y   =  3.85;
+const float WIN_Y0        =  0.14;
+const float WIN_Y1        =  2.85;
+const float WIN_Z0        = -1.55;
+const float WIN_Z1        =  1.85;
+const float TABLE_Z_FRONT =  1.72;
+const float TABLE_Z_BACK  = -1.95;
+const float TABLE_X_MIN   = -2.15;
+const float TABLE_X_MAX   =  4.40;
+const float TABLE_THICK   =  0.11;
+
+// Pencil geometry (world space resting cleanly inside glass & touching rim!)
+const float PENCIL_R_HEX   = 0.039;                 // hex circumradius (~7.8 mm across)
+const float PENCIL_R_IN    = PENCIL_R_HEX * 0.8660254;
+const float PENCIL_S_LEAD  = 0.078;
+const float PENCIL_S_CONE  = 0.228;
+const float PENCIL_S_PAINT = 1.385;
+const float PENCIL_S_FERR  = 1.515;
+const float PENCIL_S_END   = 1.608;
+const vec3  PENCIL_ORIGIN  = vec3(-0.195, GLASS_BASE_Y + 0.008, 0.075);
+const vec3  PENCIL_DIR_RAW = vec3( 0.5013, 0.8441, -0.1902);
+
+// Spectral dispersion IOR tables (subtle realistic soda-lime & water dispersion)
+const vec3 IOR_GLASS_RGB = vec3(1.494, 1.500, 1.507);
+const vec3 IOR_WATER_RGB = vec3(1.330, 1.333, 1.337);
+
+// Beer-Lambert absorption coefficients (per world unit = 10 cm)
+const vec3 SIGMA_GLASS = vec3(0.088, 0.022, 0.036); // crystal-clear with faint aqua-green thick edge
+const vec3 SIGMA_WATER = vec3(0.036, 0.011, 0.005); // ultra-clean water
+
+// Fast PCG hash RNG
+uint rngState;
+uint pcgHash(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+float rand() {
+  rngState = pcgHash(rngState);
+  return float(rngState) * (1.0 / 4294967296.0);
+}
+vec2 rand2() {
+  return vec2(rand(), rand());
+}
+
+// Fast 2D/3D procedural value noise & fBM
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+float vnoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise2(p);
+    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Glass profile helpers
+float rOutAt(float y) { return GLASS_R_OUT_0 + GLASS_K_OUT * y; }
+float rInAt(float y)  { return GLASS_R_IN_0  + GLASS_K_IN  * (y - GLASS_BASE_Y); }
+
+// Pencil orthonormal basis
+void getPencilBasis(out vec3 pU, out vec3 pV, out vec3 pW) {
+  pW = normalize(PENCIL_DIR_RAW);
+  vec3 ref = vec3(0.18, 0.0, 0.98);
+  pU = normalize(cross(ref, pW));
+  pV = cross(pW, pU);
+}
+
+// Height of curved capillary water surface at (x, z)
+float waterSurfaceY(vec2 xz) {
+  float r = length(xz);
+  float rw = max(0.01, rInAt(WATER_Y));
+  float rn = clamp(r / rw, 0.0, 1.05);
+  float men = MENISCUS_H * pow(rn, 9.0);
+
+  // Subtle meniscus rise where pencil pierces the water surface
+  vec3 pW = normalize(PENCIL_DIR_RAW);
+  float s = (WATER_Y - PENCIL_ORIGIN.y) / pW.y;
+  vec2 pAtW = PENCIL_ORIGIN.xz + pW.xz * s;
+  float dp = length(xz - pAtW) - PENCIL_R_HEX * 1.03;
+  float pMen = MENISCUS_P_H * exp(-max(dp, 0.0) * 34.0);
+
+  // Ultra-subtle organic stillness ripple (barely perceptible)
+  float ripple = 0.00055 * sin(r * 28.0 + xz.x * 11.0) * smoothstep(0.02, 0.3, r);
+  return WATER_Y + men + pMen + ripple;
+}
+
+vec3 waterSurfaceNormal(vec2 xz) {
+  float e = 0.0012;
+  float hx = waterSurfaceY(xz + vec2(e, 0.0)) - waterSurfaceY(xz - vec2(e, 0.0));
+  float hz = waterSurfaceY(xz + vec2(0.0, e)) - waterSurfaceY(xz - vec2(0.0, e));
+  return normalize(vec3(-hx, 2.0 * e, -hz));
+}
+
+// Exact tapered vertical cone solve for r(y) = r0 + k * (y - y0)
+void intersectConeWall(vec3 ro, vec3 rd, float r0, float y0, float k, float yMin, float yMax, inout float tBest, out bool hit, out vec3 nBest) {
+  hit = false;
+  float dy0 = ro.y - y0;
+  float ry0 = r0 + k * dy0;
+  float a = rd.x * rd.x + rd.z * rd.z - k * k * rd.y * rd.y;
+  float b = 2.0 * (ro.x * rd.x + ro.z * rd.z - k * ry0 * rd.y);
+  float c = ro.x * ro.x + ro.z * ro.z - ry0 * ry0;
+
+  if (abs(a) < 1e-7) {
+    if (abs(b) > 1e-7) {
+      float t = -c / b;
+      if (t > EPS && t < tBest) {
+        float y = ro.y + t * rd.y;
+        if (y >= yMin && y <= yMax) {
+          vec3 p = ro + t * rd;
+          float ry = r0 + k * (y - y0);
+          tBest = t; hit = true;
+          nBest = normalize(vec3(p.x, -k * ry, p.z));
+        }
+      }
+    }
+    return;
+  }
+  float disc = b * b - 4.0 * a * c;
+  if (disc < 0.0) return;
+  float sd = sqrt(disc);
+  float inv2a = 0.5 / a;
+  float t0 = (-b - sd) * inv2a;
+  float t1 = (-b + sd) * inv2a;
+  if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+
+  for (int i = 0; i < 2; i++) {
+    float t = (i == 0) ? t0 : t1;
+    if (t > EPS && t < tBest) {
+      float y = ro.y + t * rd.y;
+      if (y >= yMin && y <= yMax) {
+        vec3 p = ro + t * rd;
+        float ry = r0 + k * (y - y0);
+        tBest = t; hit = true;
+        nBest = normalize(vec3(p.x, -k * ry, p.z));
+        return;
+      }
+    }
+  }
+}
+
+// Fast slab-bounded torus intersection for top rounded rim lip
+float sdRimTorus(vec3 p) {
+  vec2 q = vec2(length(p.xz) - GLASS_RIM_MAJ, p.y - GLASS_RIM_Y);
+  return length(q) - GLASS_RIM_R;
+}
+vec3 rimTorusNormal(vec3 p) {
+  float r = max(1e-5, length(p.xz));
+  return normalize(vec3(p.x / r * (r - GLASS_RIM_MAJ), p.y - GLASS_RIM_Y, p.z / r * (r - GLASS_RIM_MAJ)));
+}
+
+void intersectGlassRim(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest) {
+  // Bounding cylinder slab y in [GLASS_RIM_Y, GLASS_H + 0.002], r <= GLASS_R_OUT_1 + 0.002
+  float rBound = GLASS_R_OUT_1 + 0.003;
+  float tMin = EPS, tMax = tBest;
+  if (abs(rd.y) > 1e-6) {
+    float ty0 = (GLASS_RIM_Y - 0.001 - ro.y) / rd.y;
+    float ty1 = (GLASS_H + 0.002 - ro.y) / rd.y;
+    tMin = max(tMin, min(ty0, ty1));
+    tMax = min(tMax, max(ty0, ty1));
+  } else if (ro.y < GLASS_RIM_Y - 0.001 || ro.y > GLASS_H + 0.002) {
+    return;
+  }
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-7) {
+    float b = 2.0 * dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - rBound * rBound;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    tMin = max(tMin, (-b - sd) / (2.0 * a));
+    tMax = min(tMax, (-b + sd) / (2.0 * a));
+  } else if (dot(ro.xz, ro.xz) > rBound * rBound) {
+    return;
+  }
+  if (tMax < tMin) return;
+
+  float t = tMin;
+  float tPrev = t;
+  float prevD = sdRimTorus(ro + t * rd);
+  float stepLen = min(0.0045, max(0.0015, (tMax - tMin) / 28.0));
+  bool found = false;
+  float tA = t, tB = t;
+  // Bracket sign change cleanly (works both outside and inside glass)
+  for (int i = 0; i < 36; i++) {
+    float tt = min(t + stepLen, tMax);
+    float d = sdRimTorus(ro + tt * rd);
+    if ((prevD > 0.0 && d <= 0.0) || (prevD < 0.0 && d >= 0.0)) {
+      tA = tPrev;
+      tB = tt;
+      found = true;
+      break;
+    }
+    prevD = d;
+    tPrev = tt;
+    t = tt;
+    if (tt >= tMax) break;
+  }
+  if (!found) {
+    // Fallback fine march near center for tangent grazing hits
+    float d0 = sdRimTorus(ro + tMin * rd);
+    float s0 = d0 >= 0.0 ? 1.0 : -1.0;
+    float tm = tMin;
+    for (int i = 0; i < 16; i++) {
+      float dm = sdRimTorus(ro + tm * rd) * s0;
+      if (dm < 0.00018) {
+        if (tm > EPS && tm < tBest) {
+          vec3 p = ro + tm * rd;
+          if (p.y >= GLASS_RIM_Y - 0.0005) {
+            tBest = tm;
+            surfBest = SURF_GLASS_RIM;
+            nBest = rimTorusNormal(p);
+          }
+        }
+        return;
+      }
+      tm += max(dm * 0.9, 0.0006);
+      if (tm > tMax) break;
+    }
+    return;
+  }
+  for (int i = 0; i < 8; i++) {
+    float tMid = 0.5 * (tA + tB);
+    float dMid = sdRimTorus(ro + tMid * rd);
+    if ((prevD > 0.0 && dMid > 0.0) || (prevD < 0.0 && dMid < 0.0)) {
+      tA = tMid;
+    } else {
+      tB = tMid;
+    }
+  }
+  float tHit = 0.5 * (tA + tB);
+  if (tHit > EPS && tHit < tBest) {
+    vec3 p = ro + tHit * rd;
+    if (p.y >= GLASS_RIM_Y - 0.0005) {
+      tBest = tHit;
+      surfBest = SURF_GLASS_RIM;
+      nBest = rimTorusNormal(p);
+    }
+  }
+}
+
+// Outer bottom rounded heel torus (C1 tangent with both flat base y=0.0020 and outer cone wall!)
+const float GLASS_BOT_Y = 0.0020;
+float sdOuterHeel(vec3 p) {
+  float rFlat = rOutAt(GLASS_BOT_Y + GLASS_HEEL_R) - GLASS_HEEL_R;
+  vec2 q = vec2(length(p.xz) - rFlat, p.y - (GLASS_BOT_Y + GLASS_HEEL_R));
+  return length(q) - GLASS_HEEL_R;
+}
+vec3 outerHeelNormal(vec3 p) {
+  float rFlat = rOutAt(GLASS_BOT_Y + GLASS_HEEL_R) - GLASS_HEEL_R;
+  float r = max(1e-5, length(p.xz));
+  return normalize(vec3(p.x / r * (r - rFlat), p.y - (GLASS_BOT_Y + GLASS_HEEL_R), p.z / r * (r - rFlat)));
+}
+
+void intersectOuterHeel(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest) {
+  float yHi = GLASS_BOT_Y + GLASS_HEEL_R + 0.001;
+  float yLo = GLASS_BOT_Y - 0.001;
+  float tMin = EPS, tMax = tBest;
+  float rBound = GLASS_R_OUT_0 + 0.015;
+  if (abs(rd.y) > 1e-6) {
+    float ty0 = (yLo - ro.y) / rd.y;
+    float ty1 = (yHi - ro.y) / rd.y;
+    tMin = max(tMin, min(ty0, ty1));
+    tMax = min(tMax, max(ty0, ty1));
+  } else if (ro.y < yLo || ro.y > yHi) {
+    return;
+  }
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-7) {
+    float b = 2.0 * dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - rBound * rBound;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    tMin = max(tMin, (-b - sd) / (2.0 * a));
+    tMax = min(tMax, (-b + sd) / (2.0 * a));
+  }
+  if (tMax < tMin) return;
+
+  float rFlat = rOutAt(GLASS_BOT_Y + GLASS_HEEL_R) - GLASS_HEEL_R;
+  float t = tMin;
+  float tPrev = t;
+  float prevD = sdOuterHeel(ro + t * rd);
+  float stepLen = min(0.007, max(0.002, (tMax - tMin) / 24.0));
+  for (int i = 0; i < 28; i++) {
+    float tn = min(t + stepLen, tMax);
+    float d = sdOuterHeel(ro + tn * rd);
+    if ((prevD > 0.0 && d <= 0.0) || (prevD < 0.0 && d >= 0.0)) {
+      float tA = tPrev, tB = tn;
+      for (int j = 0; j < 7; j++) {
+        float tM = 0.5 * (tA + tB);
+        float dM = sdOuterHeel(ro + tM * rd);
+        if ((prevD > 0.0 && dM > 0.0) || (prevD < 0.0 && dM < 0.0)) tA = tM; else tB = tM;
+      }
+      float tHit = 0.5 * (tA + tB);
+      vec3 p = ro + tHit * rd;
+      if (tHit > EPS && tHit < tBest && length(p.xz) >= rFlat - 0.001 && p.y <= yHi - 0.0005 && p.y >= GLASS_BOT_Y - 0.0005) {
+        tBest = tHit;
+        surfBest = SURF_GLASS_OUTER;
+        nBest = outerHeelNormal(p);
+      }
+      return;
+    }
+    prevD = d;
+    tPrev = tn;
+    t = tn;
+    if (t >= tMax) break;
+  }
+}
+
+// Inner bottom curved crystal pocket (flat center for pencil tip + gentle concave lens edge)
+// Returns signed distance: > 0 inside water cavity, < 0 inside solid glass base
+float sdInnerWell(vec3 p) {
+  float r = length(p.xz);
+  // Subtle concave lens curve rising gently toward outer edge -> authentic sparkling caustics!
+  float floorY = GLASS_BASE_Y + 0.018 * smoothstep(0.20, 0.28, r);
+  float rWall = rInAt(GLASS_BASE_Y + GLASS_WELL_R) - GLASS_WELL_R;
+  vec2 q = vec2(r - rWall, (GLASS_BASE_Y + GLASS_WELL_R) - p.y);
+  float corner = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - GLASS_WELL_R;
+  return -max(corner, floorY - p.y);
+}
+vec3 innerWellNormal(vec3 p) {
+  float e = 0.001;
+  return normalize(vec3(
+    sdInnerWell(p + vec3(e, 0, 0)) - sdInnerWell(p - vec3(e, 0, 0)),
+    sdInnerWell(p + vec3(0, e, 0)) - sdInnerWell(p - vec3(0, e, 0)),
+    sdInnerWell(p + vec3(0, 0, e)) - sdInnerWell(p - vec3(0, 0, e))
+  ));
+}
+
+void intersectInnerWell(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest) {
+  float yHi = GLASS_BASE_Y + GLASS_WELL_R + 0.002;
+  float yLo = GLASS_BASE_Y - 0.015;
+  float tMin = EPS, tMax = tBest;
+  if (abs(rd.y) > 1e-6) {
+    float ty0 = (yLo - ro.y) / rd.y;
+    float ty1 = (yHi - ro.y) / rd.y;
+    tMin = max(tMin, min(ty0, ty1));
+    tMax = min(tMax, max(ty0, ty1));
+  } else if (ro.y < yLo || ro.y > yHi) {
+    return;
+  }
+  float rBound = rInAt(yHi) + 0.005;
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-7) {
+    float b = 2.0 * dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - rBound * rBound;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    tMin = max(tMin, (-b - sd) / (2.0 * a));
+    tMax = min(tMax, (-b + sd) / (2.0 * a));
+  }
+  if (tMax < tMin) return;
+
+  float t = tMin;
+  float tPrev = t;
+  float prevD = sdInnerWell(ro + t * rd);
+  float stepLen = min(0.015, max(0.004, (tMax - tMin) / 36.0));
+  for (int i = 0; i < 42; i++) {
+    float tn = min(t + stepLen, tMax);
+    float d = sdInnerWell(ro + tn * rd);
+    if ((prevD > 0.0 && d <= 0.0) || (prevD < 0.0 && d >= 0.0)) {
+      float tA = tPrev, tB = tn;
+      for (int j = 0; j < 7; j++) {
+        float tM = 0.5 * (tA + tB);
+        float dM = sdInnerWell(ro + tM * rd);
+        if ((prevD > 0.0 && dM > 0.0) || (prevD < 0.0 && dM < 0.0)) tA = tM; else tB = tM;
+      }
+      float tHit = 0.5 * (tA + tB);
+      vec3 p = ro + tHit * rd;
+      if (tHit > EPS && tHit < tBest && p.y <= yHi - 0.001) {
+        tBest = tHit;
+        surfBest = SURF_GLASS_INNER_WET;
+        nBest = innerWellNormal(p);
+      }
+      return;
+    }
+    prevD = d;
+    tPrev = tn;
+    t = tn;
+    if (t >= tMax) break;
+  }
+}
+
+// Water top surface (with curved capillary meniscus!)
+void intersectWaterTop(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest) {
+  float yLo = WATER_Y - 0.004;
+  float yHi = WATER_Y + MENISCUS_H + MENISCUS_P_H + 0.003;
+  float tMin = EPS, tMax = tBest;
+  if (abs(rd.y) > 1e-6) {
+    float ty0 = (yLo - ro.y) / rd.y;
+    float ty1 = (yHi - ro.y) / rd.y;
+    tMin = max(tMin, min(ty0, ty1));
+    tMax = min(tMax, max(ty0, ty1));
+  } else if (ro.y < yLo || ro.y > yHi) {
+    return;
+  }
+  float rBound = rInAt(yHi) + 0.003;
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-7) {
+    float b = 2.0 * dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - rBound * rBound;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    tMin = max(tMin, (-b - sd) / (2.0 * a));
+    tMax = min(tMax, (-b + sd) / (2.0 * a));
+  } else if (dot(ro.xz, ro.xz) > rBound * rBound) {
+    return;
+  }
+  if (tMax < tMin) return;
+
+  float t = tMin;
+  float tPrev = t;
+  vec3 p0 = ro + t * rd;
+  float prevF = p0.y - waterSurfaceY(p0.xz);
+  float stepLen = max(0.004, (tMax - tMin) / 28.0);
+  for (int i = 0; i < 32; i++) {
+    float tn = min(t + stepLen, tMax);
+    vec3 pn = ro + tn * rd;
+    float f = pn.y - waterSurfaceY(pn.xz);
+    if ((prevF > 0.0 && f <= 0.0) || (prevF < 0.0 && f >= 0.0)) {
+      float tA = tPrev, tB = tn;
+      for (int j = 0; j < 7; j++) {
+        float tM = 0.5 * (tA + tB);
+        vec3 pm = ro + tM * rd;
+        float fM = pm.y - waterSurfaceY(pm.xz);
+        if ((prevF > 0.0 && fM > 0.0) || (prevF < 0.0 && fM < 0.0)) tA = tM; else tB = tM;
+      }
+      float tHit = 0.5 * (tA + tB);
+      vec3 ph = ro + tHit * rd;
+      if (tHit > EPS && tHit < tBest && length(ph.xz) <= rInAt(ph.y) + 0.001) {
+        tBest = tHit;
+        surfBest = SURF_WATER_TOP;
+        nBest = waterSurfaceNormal(ph.xz);
+      }
+      return;
+    }
+    prevF = f;
+    tPrev = tn;
+    t = tn;
+    if (t >= tMax) break;
+  }
+}
+
+// Complete glass & water intersection (shared verbatim with photon tracer!)
+void intersectGlassAndWater(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest) {
+  // Quick bounding cylinder check
+  float rMax = GLASS_R_OUT_1 + 0.01;
+  float a = dot(rd.xz, rd.xz);
+  float tEnter = 0.0, tExit = tBest;
+  if (a > 1e-7) {
+    float b = 2.0 * dot(ro.xz, rd.xz);
+    float c = dot(ro.xz, ro.xz) - rMax * rMax;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    tEnter = max(0.0, (-b - sd) / (2.0 * a));
+    tExit = min(tBest, (-b + sd) / (2.0 * a));
+    if (tExit < tEnter) return;
+  } else if (dot(ro.xz, ro.xz) > rMax * rMax) {
+    return;
+  }
+  if (abs(rd.y) > 1e-6) {
+    float ty0 = (-0.005 - ro.y) / rd.y;
+    float ty1 = (GLASS_H + 0.01 - ro.y) / rd.y;
+    if (max(tEnter, min(ty0, ty1)) > min(tExit, max(ty0, ty1))) return;
+  } else if (ro.y < -0.005 || ro.y > GLASS_H + 0.01) {
+    return;
+  }
+
+  // 1) Outer glass frustum wall (above rounded heel)
+  bool hit; vec3 n;
+  intersectConeWall(ro, rd, GLASS_R_OUT_0, 0.0, GLASS_K_OUT, GLASS_BOT_Y + GLASS_HEEL_R, GLASS_RIM_Y, tBest, hit, n);
+  if (hit) { surfBest = SURF_GLASS_OUTER; nBest = n; }
+
+  // 2) Outer bottom rounded heel
+  intersectOuterHeel(ro, rd, tBest, surfBest, nBest);
+
+  // 3) Flat bottom resting disk (exact match with rounded heel at y = GLASS_BOT_Y)
+  if (abs(rd.y) > 1e-6) {
+    float tBot = (GLASS_BOT_Y - ro.y) / rd.y;
+    if (tBot > EPS && tBot < tBest) {
+      vec3 p = ro + tBot * rd;
+      float rFlat = rOutAt(GLASS_BOT_Y + GLASS_HEEL_R) - GLASS_HEEL_R;
+      if (length(p.xz) <= rFlat) {
+        tBest = tBot;
+        surfBest = SURF_GLASS_OUTER;
+        nBest = vec3(0.0, -1.0, 0.0);
+      }
+    }
+  }
+
+  // 4) Top rounded rim torus
+  intersectGlassRim(ro, rd, tBest, surfBest, nBest);
+
+  // 5) Inner glass frustum wall (split cleanly at water contact height!)
+  float ySplit = WATER_Y + MENISCUS_H;
+  float yWellTop = GLASS_BASE_Y + GLASS_WELL_R;
+  intersectConeWall(ro, rd, GLASS_R_IN_0, GLASS_BASE_Y, GLASS_K_IN, yWellTop, GLASS_RIM_Y, tBest, hit, n);
+  if (hit) {
+    vec3 p = ro + tBest * rd;
+    surfBest = (p.y < ySplit) ? SURF_GLASS_INNER_WET : SURF_GLASS_INNER_DRY;
+    nBest = -n; // normal points INTO glass cavity (outward from solid glass)
+  }
+
+  // 6) Inner bottom curved crystal pocket (wet floor)
+  intersectInnerWell(ro, rd, tBest, surfBest, nBest);
+
+  // 7) Water top surface with capillary meniscus
+  intersectWaterTop(ro, rd, tBest, surfBest, nBest);
+}
+
+// =====================================================================
+// Exact Analytic Pencil Intersection (Hexagonal prism + scalloped cone +
+// graphite tip + crimped brass ferrule + rounded pink eraser)
+// =====================================================================
+void intersectPencil(vec3 ro, vec3 rd, inout float tBest, inout int surfBest, inout vec3 nBest, inout vec3 localPosBest) {
+  vec3 pU, pV, pW;
+  getPencilBasis(pU, pV, pW);
+
+  // Transform ray to pencil local space (z axis = pencil shaft from tip s=0 to eraser s=END)
+  vec3 rel = ro - PENCIL_ORIGIN;
+  vec3 lo = vec3(dot(rel, pU), dot(rel, pV), dot(rel, pW));
+  vec3 ld = vec3(dot(rd,  pU), dot(rd,  pV), dot(rd,  pW));
+
+  // Quick bounding cylinder reject
+  float rb = PENCIL_R_HEX + 0.008;
+  float a = dot(ld.xy, ld.xy);
+  if (a > 1e-7) {
+    float b = 2.0 * dot(lo.xy, ld.xy);
+    float c = dot(lo.xy, lo.xy) - rb * rb;
+    float disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return;
+    float sd = sqrt(disc);
+    float t0 = (-b - sd) / (2.0 * a);
+    float t1 = (-b + sd) / (2.0 * a);
+    if (t1 < EPS || t0 > tBest) return;
+  } else if (dot(lo.xy, lo.xy) > rb * rb) {
+    return;
+  }
+
+  // A) Sharpened wood + graphite cone: r(z) = kCone * z, z in [0.006, PENCIL_S_CONE]
+  // Intersects smoothly with hexagonal barrel creating authentic 6 scalloped curves!
+  float kCone = PENCIL_R_HEX * 1.03 / PENCIL_S_CONE;
+  {
+    float ac = ld.x * ld.x + ld.y * ld.y - kCone * kCone * ld.z * ld.z;
+    float bc = 2.0 * (lo.x * ld.x + lo.y * ld.y - kCone * kCone * lo.z * ld.z);
+    float cc = lo.x * lo.x + lo.y * lo.y - kCone * kCone * lo.z * lo.z;
+    float disc = bc * bc - 4.0 * ac * cc;
+    if (disc >= 0.0 && abs(ac) > 1e-7) {
+      float sd = sqrt(disc);
+      float t0 = (-bc - sd) / (2.0 * ac);
+      float t1 = (-bc + sd) / (2.0 * ac);
+      if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+      for (int i = 0; i < 2; i++) {
+        float t = (i == 0) ? t0 : t1;
+        if (t > EPS && t < tBest) {
+          vec3 p = lo + t * ld;
+          // Check inside hex prism cross section so scallops clip naturally!
+          float maxHex = 0.0;
+          for (int k = 0; k < 3; k++) {
+            float ang = float(k) * (PI / 3.0);
+            vec2 hn = vec2(cos(ang), sin(ang));
+            maxHex = max(maxHex, abs(dot(p.xy, hn)));
+          }
+          if (p.z >= 0.007 && p.z <= PENCIL_S_CONE + 0.004 && maxHex <= PENCIL_R_IN + 0.0005) {
+            tBest = t;
+            vec3 nl = normalize(vec3(p.x, p.y, -kCone * kCone * p.z));
+            nBest = normalize(nl.x * pU + nl.y * pV + nl.z * pW);
+            localPosBest = p;
+            surfBest = (p.z < PENCIL_S_LEAD + 0.004 * sin(atan(p.y, p.x) * 3.0))
+              ? SURF_PENCIL_GRAPHITE : SURF_PENCIL_WOOD;
+            break;
+          }
+        }
+      }
+    }
+    // Tiny flat rounded graphite tip cap at z = 0.007
+    if (abs(ld.z) > 1e-6) {
+      float tCap = (0.007 - lo.z) / ld.z;
+      if (tCap > EPS && tCap < tBest) {
+        vec3 p = lo + tCap * ld;
+        if (length(p.xy) <= kCone * 0.007 + 0.0004) {
+          tBest = tCap;
+          surfBest = SURF_PENCIL_GRAPHITE;
+          nBest = -pW;
+          localPosBest = p;
+        }
+      }
+    }
+  }
+
+  // B) Hexagonal painted yellow barrel (6 flat slab faces with subtle ridge rounding)
+  {
+    float tEnter = -INF, tExit = INF;
+    vec2 nEnter = vec2(0.0);
+    float zLo = 0.165; // starts earlier than PENCIL_S_CONE so cone creates authentic scallops!
+    float zHi = PENCIL_S_PAINT;
+    if (abs(ld.z) > 1e-7) {
+      float tz0 = (zLo - lo.z) / ld.z;
+      float tz1 = (zHi - lo.z) / ld.z;
+      tEnter = min(tz0, tz1);
+      tExit  = max(tz0, tz1);
+    } else if (lo.z < zLo || lo.z > zHi) {
+      tExit = -1.0;
+    }
+
+    vec2 faceNormals[3];
+    faceNormals[0] = vec2(1.0, 0.0);
+    faceNormals[1] = vec2(0.5, 0.8660254);
+    faceNormals[2] = vec2(-0.5, 0.8660254);
+
+    for (int i = 0; i < 3; i++) {
+      vec2 hn = faceNormals[i];
+      float denom = dot(ld.xy, hn);
+      float num = dot(lo.xy, hn);
+      if (abs(denom) < 1e-7) {
+        if (abs(num) > PENCIL_R_IN) { tExit = -1.0; break; }
+      } else {
+        float tPos = ( PENCIL_R_IN - num) / denom;
+        float tNeg = (-PENCIL_R_IN - num) / denom;
+        float tMin = min(tPos, tNeg);
+        float tMax = max(tPos, tNeg);
+        vec2 nMin = (tPos < tNeg) ? hn : -hn;
+        if (tMin > tEnter) { tEnter = tMin; nEnter = nMin; }
+        tExit = min(tExit, tMax);
+      }
+    }
+    if (tExit >= tEnter && tEnter > EPS && tEnter < tBest) {
+      vec3 p = lo + tEnter * ld;
+      // Only keep hex barrel outside the sharpened wood cone!
+      float coneR = kCone * p.z;
+      if (p.z >= zLo && p.z <= zHi && length(p.xy) >= coneR - 0.0008 && length(nEnter) > 0.1) {
+        // Subtle chamfered ridge normal blend for crisp realistic yellow edge highlights
+        vec2 pRad = normalize(p.xy);
+        float edgeAlign = abs(dot(pRad, nEnter)); // 1 at face center, 0.866 at hex vertex
+        float bevel = smoothstep(0.905, 0.868, edgeAlign);
+        vec2 nl2 = normalize(mix(nEnter, pRad, bevel * 0.58));
+        tBest = tEnter;
+        surfBest = SURF_PENCIL_PAINT;
+        nBest = normalize(nl2.x * pU + nl2.y * pV);
+        localPosBest = p;
+      }
+    }
+  }
+
+  // C) Brass ferrule cylinder (with crimped ridges in shading normal)
+  {
+    float rF = PENCIL_R_IN + 0.0038;
+    float af = dot(ld.xy, ld.xy);
+    if (af > 1e-7) {
+      float bf = 2.0 * dot(lo.xy, ld.xy);
+      float cf = dot(lo.xy, lo.xy) - rF * rF;
+      float disc = bf * bf - 4.0 * af * cf;
+      if (disc >= 0.0) {
+        float sd = sqrt(disc);
+        float t0 = (-bf - sd) / (2.0 * af);
+        if (t0 > EPS && t0 < tBest) {
+          vec3 p = lo + t0 * ld;
+          if (p.z >= PENCIL_S_PAINT && p.z <= PENCIL_S_FERR) {
+            // Subtle sinusoidal crimp rings along brass ferrule
+            float zp = (p.z - PENCIL_S_PAINT) / (PENCIL_S_FERR - PENCIL_S_PAINT);
+            float crimp = 0.0;
+            if (zp > 0.05 && zp < 0.28) crimp = cos((zp - 0.05) * 85.0) * 0.18;
+            if (zp > 0.72 && zp < 0.94) crimp = cos((zp - 0.72) * 85.0) * 0.18;
+            if (abs(zp - 0.5) < 0.07)   crimp = cos((zp - 0.5) * 90.0) * 0.14;
+            vec2 nr = normalize(p.xy);
+            vec3 nl = normalize(vec3(nr.x, nr.y, crimp));
+            tBest = t0;
+            surfBest = SURF_PENCIL_FERRULE;
+            nBest = normalize(nl.x * pU + nl.y * pV + nl.z * pW);
+            localPosBest = p;
+          }
+        }
+      }
+    }
+    // Tiny lip ring at bottom & top of ferrule
+    if (abs(ld.z) > 1e-6) {
+      float tRing = (PENCIL_S_FERR - lo.z) / ld.z;
+      if (tRing > EPS && tRing < tBest) {
+        vec3 p = lo + tRing * ld;
+        float r = length(p.xy);
+        if (r <= rF && r >= PENCIL_R_IN - 0.001) {
+          tBest = tRing; surfBest = SURF_PENCIL_FERRULE; nBest = pW; localPosBest = p;
+        }
+      }
+      float tBot = (PENCIL_S_PAINT - lo.z) / ld.z;
+      if (tBot > EPS && tBot < tBest) {
+        vec3 p = lo + tBot * ld;
+        float r = length(p.xy);
+        if (r <= rF && r >= PENCIL_R_IN - 0.001) {
+          tBest = tBot; surfBest = SURF_PENCIL_FERRULE; nBest = -pW; localPosBest = p;
+        }
+      }
+    }
+  }
+
+  // D) Coral-pink eraser (cylinder + soft rounded spherical dome top)
+  {
+    float rE = PENCIL_R_IN - 0.0005;
+    float zDome = PENCIL_S_END - rE * 0.45;
+    float ae = dot(ld.xy, ld.xy);
+    if (ae > 1e-7) {
+      float be = 2.0 * dot(lo.xy, ld.xy);
+      float ce = dot(lo.xy, lo.xy) - rE * rE;
+      float disc = be * be - 4.0 * ae * ce;
+      if (disc >= 0.0) {
+        float sd = sqrt(disc);
+        float t0 = (-be - sd) / (2.0 * ae);
+        if (t0 > EPS && t0 < tBest) {
+          vec3 p = lo + t0 * ld;
+          if (p.z >= PENCIL_S_FERR && p.z <= zDome) {
+            vec2 nr = normalize(p.xy);
+            tBest = t0; surfBest = SURF_PENCIL_ERASER;
+            nBest = normalize(nr.x * pU + nr.y * pV);
+            localPosBest = p;
+          }
+        }
+      }
+    }
+    // Rounded flat-ish eraser top
+    if (abs(ld.z) > 1e-6) {
+      float tTop = (PENCIL_S_END - lo.z) / ld.z;
+      if (tTop > EPS && tTop < tBest) {
+        vec3 p = lo + tTop * ld;
+        float rr = length(p.xy);
+        if (rr <= rE) {
+          float bev = smoothstep(rE * 0.65, rE, rr);
+          vec3 nl = normalize(vec3((rr > 1e-4 ? p.xy / rr : vec2(0.0)) * bev * 0.6, 1.0));
+          tBest = tTop; surfBest = SURF_PENCIL_ERASER;
+          nBest = normalize(nl.x * pU + nl.y * pV + nl.z * pW);
+          localPosBest = p;
+        }
+      }
+    }
+    // Dome shoulder transition
+    vec3 capC = vec3(0.0, 0.0, zDome - 0.014);
+    float capR = length(vec2(rE, PENCIL_S_END - capC.z));
+    vec3 oc = lo - capC;
+    float b = dot(oc, ld);
+    float c = dot(oc, oc) - capR * capR;
+    float disc = b * b - c;
+    if (disc >= 0.0) {
+      float t0 = -b - sqrt(disc);
+      if (t0 > EPS && t0 < tBest) {
+        vec3 p = lo + t0 * ld;
+        if (p.z >= zDome && p.z <= PENCIL_S_END + 0.002 && length(p.xy) <= rE + 0.001) {
+          vec3 nl = normalize(p - capC);
+          tBest = t0; surfBest = SURF_PENCIL_ERASER;
+          nBest = normalize(nl.x * pU + nl.y * pV + nl.z * pW);
+          localPosBest = p;
+        }
+      }
+    }
+  }
+}
+
+// Dielectric Fresnel reflectance (unpolarized, exact equations with TIR handling!)
+float fresnelDielectric(float cosI, float etaI, float etaT) {
+  cosI = clamp(cosI, 0.0, 1.0);
+  float sinT2 = (etaI * etaI) / (etaT * etaT) * (1.0 - cosI * cosI);
+  if (sinT2 >= 1.0) return 1.0; // Total Internal Reflection
+  float cosT = sqrt(max(0.0, 1.0 - sinT2));
+  float rs = (etaI * cosI - etaT * cosT) / (etaI * cosI + etaT * cosT);
+  float rp = (etaT * cosI - etaI * cosT) / (etaT * cosI + etaI * cosT);
+  return 0.5 * (rs * rs + rp * rp);
+}
+
+// Surface normal -> media pair helper
+void getDielectricMedia(int surf, out int medOut, out int medIn, out float iorOut, out float iorIn, int ch) {
+  float nGlass = (ch == 0) ? IOR_GLASS_RGB.r : ((ch == 1) ? IOR_GLASS_RGB.g : IOR_GLASS_RGB.b);
+  float nWater = (ch == 0) ? IOR_WATER_RGB.r : ((ch == 1) ? IOR_WATER_RGB.g : IOR_WATER_RGB.b);
+  if (surf == SURF_GLASS_INNER_WET) {
+    medOut = MED_WATER; iorOut = nWater;
+    medIn  = MED_GLASS; iorIn  = nGlass;
+  } else if (surf == SURF_WATER_TOP) {
+    medOut = MED_AIR;   iorOut = 1.0;
+    medIn  = MED_WATER; iorIn  = nWater;
+  } else {
+    // SURF_GLASS_OUTER, SURF_GLASS_RIM, SURF_GLASS_INNER_DRY
+    medOut = MED_AIR;   iorOut = 1.0;
+    medIn  = MED_GLASS; iorIn  = nGlass;
+  }
+}
+
+vec3 mediumTransmittance(int med, float dist) {
+  if (med == MED_GLASS) return exp(-SIGMA_GLASS * dist);
+  if (med == MED_WATER) return exp(-SIGMA_WATER * dist);
+  return vec3(1.0);
+}
+`;
+
+// =====================================================================
+// Fullscreen quad vertex shader
+// =====================================================================
+const FULLSCREEN_VS = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0);
+  vUv = POS[gl_VertexID] * 0.5 + 0.5;
+}
+`;
+
+// =====================================================================
+// Pass 1: Real GPU Spectral Photon Caustic Tracer (Vertex Shader Splat!)
+// Launches PHOTONS_PER_PASS real sun photons per frame, traces exact
+// Fresnel/Snell refraction + dispersion through glass, heavy curved base,
+// water, and capillary meniscus, and splats onto world-space table map.
+// =====================================================================
+const CAUSTIC_VS = `#version 300 es
+precision highp float;
+${SHARED_GLSL}
+
+uniform int uSeed;
+uniform int uPhotonCount;
+uniform vec3 uSunDir;
+uniform vec3 uSunRadiant;     // energy-conserving sun flux density
+uniform vec2 uMapMin;
+uniform vec2 uMapMax;
+uniform float uCausticScale;  // 1.0 for F32, 1/64 for F16 overflow safety
+
+out vec3 vColor;
+
+void main() {
+  int id = gl_VertexID;
+  rngState = pcgHash(uint(id) + pcgHash(uint(uSeed) * 747796405u + 131u));
+
+  // Build orthonormal basis around sun direction
+  vec3 w = normalize(uSunDir);
+  vec3 upRef = abs(w.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 u = normalize(cross(upRef, w));
+  vec3 v = cross(w, u);
+
+  // Jitter sun ray within soft morning sun angular disk (matches NEE shadow penumbra!)
+  float sunRadius = 0.036;
+  float sr = sqrt(rand()) * sunRadius;
+  float sa = rand() * TWO_PI;
+  vec3 rd = normalize(-(w + u * (sr * cos(sa)) + v * (sr * sin(sa))));
+
+  // Stratified rectangular photon emitter covering glass bounding box
+  float sideU = 1.32;
+  float sideV = 1.56;
+  float emitArea = sideU * sideV;
+  vec3 boxCenter = vec3(0.0, GLASS_H * 0.50, 0.0);
+  vec2 jit = rand2() - 0.5;
+  vec3 ro = boxCenter + w * 2.5 + u * (jit.x * sideU) + v * (jit.y * sideV);
+
+  // Spectral dispersion: pick R, G, or B wavelength channel stochastically!
+  float rc = rand();
+  int ch = (rc < 0.333333) ? 0 : ((rc < 0.666666) ? 1 : 2);
+  vec3 chMask = (ch == 0) ? vec3(3.0, 0.0, 0.0) : ((ch == 1) ? vec3(0.0, 3.0, 0.0) : vec3(0.0, 0.0, 3.0));
+
+  vec3 throughput = vec3(1.0);
+  int med = MED_AIR;
+  bool hitGlass = false;
+  bool landed = false;
+  vec3 hitPos = vec3(0.0);
+
+  for (int bounce = 0; bounce < 10; bounce++) {
+    float tBest = INF;
+    int surfBest = SURF_NONE;
+    vec3 nBest = vec3(0.0, 1.0, 0.0);
+    vec3 pLoc = vec3(0.0);
+
+    intersectGlassAndWater(ro, rd, tBest, surfBest, nBest);
+    intersectPencil(ro, rd, tBest, surfBest, nBest, pLoc);
+
+    // Table plane y = 0 (allow tTab > 0.0 so photons exiting thick bottom at y=0.0020 always land!)
+    if (rd.y < -1e-6) {
+      float tTab = -ro.y / rd.y;
+      if (tTab > 0.0 && tTab < tBest) {
+        tBest = tTab;
+        surfBest = SURF_TABLE;
+        nBest = vec3(0.0, 1.0, 0.0);
+      }
+    }
+
+    if (surfBest == SURF_NONE) break;
+
+    vec3 p = ro + tBest * rd;
+    throughput *= mediumTransmittance(med, tBest);
+
+    if (surfBest == SURF_TABLE) {
+      if (hitGlass && p.x >= uMapMin.x && p.x <= uMapMax.x && p.z >= uMapMin.y && p.z <= uMapMax.y) {
+        landed = true;
+        hitPos = p;
+      }
+      break;
+    }
+
+    // Pencil occludes light inside caustic pool (carves real refracted pencil shadow!)
+    if (surfBest >= SURF_PENCIL_PAINT) {
+      break;
+    }
+
+    // Dielectric interface (Glass/Air, Glass/Water, Water/Air)
+    hitGlass = true;
+    int medOut, medIn;
+    float iorOut, iorIn;
+    getDielectricMedia(surfBest, medOut, medIn, iorOut, iorIn, ch);
+
+    bool entering = dot(rd, nBest) < 0.0;
+    vec3 nf = entering ? nBest : -nBest;
+    float n1 = entering ? iorOut : iorIn;
+    float n2 = entering ? iorIn  : iorOut;
+    int nextMed = entering ? medIn : medOut;
+
+    float cosI = clamp(dot(-rd, nf), 0.0, 1.0);
+    float F = fresnelDielectric(cosI, n1, n2);
+
+    if (rand() < F) {
+      // Reflect (also handles TIR automatically when F == 1.0)
+      rd = reflect(rd, nf);
+      ro = p + nf * EPS;
+    } else {
+      // Refract via exact Snell's law
+      vec3 refr = refract(rd, nf, n1 / n2);
+      if (length(refr) < 0.001) {
+        rd = reflect(rd, nf);
+        ro = p + nf * EPS;
+      } else {
+        rd = normalize(refr);
+        ro = p - nf * EPS;
+        med = nextMed;
+      }
+    }
+  }
+
+  if (!landed) {
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec3(0.0);
+    return;
+  }
+
+  // Exact energy-conserving flux -> table irradiance deposit!
+  vec2 mapSize = uMapMax - uMapMin;
+  float texelArea = (mapSize.x / ${CAUSTIC_RES}.0) * (mapSize.y / ${CAUSTIC_RES}.0);
+  float fluxFactor = emitArea / (float(uPhotonCount) * texelArea);
+  vec3 deposit = uSunRadiant * throughput * chMask * fluxFactor * uCausticScale;
+
+  // Mild firefly clamp for ultra-sharp cusp peaks so they converge silky smooth
+  float lum = dot(deposit, vec3(0.2126, 0.7152, 0.0722));
+  float maxDeposit = 42.0 * fluxFactor * uCausticScale * 16.0;
+  if (lum > maxDeposit) deposit *= maxDeposit / lum;
+
+  vec2 uv = (hitPos.xz - uMapMin) / mapSize;
+  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = 3.0;
+  vColor = deposit;
+}
+`;
+
+const CAUSTIC_FS = `#version 300 es
+precision highp float;
+in vec3 vColor;
+out vec4 fragColor;
+void main() {
+  // Normalized 3x3 Gaussian splat kernel (exact average discrete sum = 3.210 -> energy conserving!)
+  vec2 d = gl_PointCoord - 0.5;
+  float w = exp(-dot(d, d) * 8.0) / 3.210;
+  fragColor = vec4(vColor * w, 0.0);
+}
+`;
+
+// =====================================================================
+// Pass 2: Progressive Fragment Path Tracer
+// =====================================================================
+const PATHTRACE_FS = `#version 300 es
+precision highp float;
+${SHARED_GLSL}
+
+uniform sampler2D uPrevAccum;
+uniform sampler2D uCausticMap;
+uniform vec2 uResolution;
+uniform int uFrame;
+uniform int uCausticFrames;
+uniform float uCausticScale;
+uniform vec2 uCausticMin;
+uniform vec2 uCausticMax;
+
+uniform vec3 uCamPos;
+uniform vec3 uCamForward;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uTanHalfFov;
+uniform float uAperture;
+uniform float uFocusDist;
+
+uniform vec3 uSunDir;
+uniform vec3 uSunRadiant;
+
+out vec4 fragColor;
+
+// Sample world-space accumulated spectral caustic irradiance map on tabletop
+vec3 sampleCaustics(vec2 xz) {
+  if (uCausticFrames <= 0) return vec3(0.0);
+  vec2 uv = (xz - uCausticMin) / (uCausticMax - uCausticMin);
+  if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return vec3(0.0);
+  vec3 c = texture(uCausticMap, uv).rgb;
+  return c / (float(uCausticFrames) * uCausticScale);
+}
+
+// Morning sky dome outside the tall left window (warm golden sunrise horizon + cool sky blue zenith)
+vec3 sampleSky(vec3 dir) {
+  float elev = clamp(dir.y, -0.2, 1.0);
+  vec3 horizon = vec3(1.18, 1.04, 0.90);
+  vec3 zenith  = vec3(0.50, 0.72, 1.15);
+  vec3 sky = mix(horizon, zenith, pow(max(elev, 0.0), 0.55));
+  float sunDot = max(dot(dir, uSunDir), 0.0);
+  // Soft morning atmospheric Mie glow around sun
+  sky += vec3(1.85, 1.38, 0.85) * pow(sunDot, 10.0) * 0.65;
+  sky += vec3(2.8, 2.2, 1.45) * pow(sunDot, 80.0) * 0.9;
+  // Crisp soft hazy morning sun disk for gorgeous window reflections in glass
+  float sunDisk = smoothstep(0.9965, 0.9992, sunDot);
+  sky += uSunRadiant * 0.35 * sunDisk;
+  // Soft ground bounce below horizon
+  if (dir.y < 0.0) {
+    sky = mix(horizon * 0.62, vec3(0.32, 0.25, 0.19), clamp(-dir.y * 2.5, 0.0, 1.0));
+  }
+  return sky;
+}
+
+// Cosine-weighted hemisphere sample
+vec3 sampleCosineHemisphere(vec3 n) {
+  vec2 r = rand2();
+  float phi = TWO_PI * r.x;
+  float cosT = sqrt(r.y);
+  float sinT = sqrt(1.0 - r.y);
+  vec3 ref = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 u = normalize(cross(ref, n));
+  vec3 v = cross(n, u);
+  return normalize(u * (cos(phi) * sinT) + v * (sin(phi) * sinT) + n * cosT);
+}
+
+// GGX microfacet importance sampling
+vec3 sampleGGX(vec3 n, float rough) {
+  float a = max(rough * rough, 0.0012);
+  float a2 = a * a;
+  vec2 r = rand2();
+  float phi = TWO_PI * r.x;
+  float cosT = sqrt((1.0 - r.y) / (1.0 + (a2 - 1.0) * r.y));
+  float sinT = sqrt(max(0.0, 1.0 - cosT * cosT));
+  vec3 hLocal = vec3(cos(phi) * sinT, sin(phi) * sinT, cosT);
+  vec3 ref = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 u = normalize(cross(ref, n));
+  vec3 v = cross(n, u);
+  return normalize(u * hLocal.x + v * hLocal.y + n * hLocal.z);
+}
+
+float ggxD(float NdotH, float rough) {
+  float a = max(rough * rough, 0.0012);
+  float a2 = a * a;
+  float d = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d + 1e-7);
+}
+float ggxG1(float NdotX, float rough) {
+  float r = rough + 1.0;
+  float k = (r * r) * 0.125;
+  return NdotX / (NdotX * (1.0 - k) + k + 1e-7);
+}
+vec3 fresnelSchlick(float cosT, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+}
+
+// =====================================================================
+// Procedural Oak Tabletop (grain, cathedral rings, knots, pores, varnish)
+// =====================================================================
+void woodMaterial(vec3 p, out vec3 albedo, out float rough, out vec3 normal) {
+  float plankW = 0.86;
+  float plankIdx = floor((p.z + 10.0) / plankW);
+  float plankZ = fract((p.z + 10.0) / plankW);
+  float plankSeed = hash21(vec2(plankIdx, 19.37));
+
+  // Beveled micro-seam between oak boards
+  float edgeDist = min(plankZ, 1.0 - plankZ) * plankW;
+  float seam = 1.0 - smoothstep(0.0, 0.009, edgeDist);
+  float seamHeight = -seam * 0.003;
+
+  // Offset coordinates along each plank so grain never repeats across boards
+  vec2 q = vec2(p.x * 0.72 + plankSeed * 17.4, (p.z + plankSeed * 6.7) * 5.2);
+  float warp = fbm2(q * vec2(0.8, 0.45)) * 1.45 + 0.35 * sin(q.x * 0.7 + plankSeed * 6.0);
+
+  // One natural subtle knot on the right-back board
+  vec2 knotC = vec2(1.42, -0.58);
+  vec2 dk = p.xz - knotC;
+  float knotDist = length(dk * vec2(0.75, 1.55));
+  float knotMask = exp(-knotDist * knotDist * 28.0);
+  float knotRings = knotMask * 2.4;
+
+  // Annual growth rings
+  float ringCoord = (q.y + warp * 1.55 + knotRings) * 3.1;
+  float ringWave = sin(ringCoord + 0.35 * sin(ringCoord * 2.0));
+  float latewood = smoothstep(0.15, 0.88, ringWave); // 0 = earlywood, 1 = latewood
+
+  // Fine fibrous wood pores stretched along X (grain direction)
+  float poreNoise = vnoise2(vec2(p.x * 16.0 + plankSeed * 51.0, p.z * 145.0));
+  float fineFiber = vnoise2(vec2(p.x * 6.0 + plankSeed * 12.0, p.z * 62.0));
+  float pores = smoothstep(0.72, 0.96, poreNoise) * (1.0 - 0.5 * latewood);
+
+  // Warm honey-oak linear albedo (subtle board-to-board variation)
+  vec3 boardTint = mix(vec3(0.91, 0.88, 0.84), vec3(1.06, 1.01, 0.95), plankSeed);
+  vec3 earlyCol  = vec3(0.305, 0.175, 0.088);
+  vec3 lateCol   = vec3(0.155, 0.078, 0.036);
+  vec3 knotCol   = vec3(0.092, 0.046, 0.022);
+  albedo = mix(earlyCol, lateCol, latewood * 0.78 + fineFiber * 0.22);
+  albedo = mix(albedo, knotCol, knotMask * 0.65);
+  albedo *= boardTint;
+  // Slightly darker wood pores & plank seams
+  albedo *= (1.0 - pores * 0.26);
+  albedo *= (1.0 - seam * 0.58);
+  // Subtle broad tonal patina
+  albedo *= mix(0.90, 1.06, fbm2(p.xz * 0.85 + 3.1));
+
+  // Gloss variation: latewood bands are smoother & shinier; pores & seams are rougher
+  float macroWear = fbm2(p.xz * 1.15 + 9.4);
+  rough = mix(0.42, 0.24, latewood) + pores * 0.20 + macroWear * 0.10 + seam * 0.28;
+  rough = clamp(rough, 0.16, 0.75);
+
+  // Subtle physical relief normal from wood grain, pores & plank bevel seam
+  float eps = 0.0025;
+  float h0 = seamHeight - pores * 0.0011 + latewood * 0.00055;
+  float pNoiseX = smoothstep(0.72, 0.96, vnoise2(vec2((p.x + eps) * 16.0 + plankSeed * 51.0, p.z * 145.0)));
+  float warpX = fbm2(vec2((p.x + eps) * 0.72 + plankSeed * 17.4, (p.z + plankSeed * 6.7) * 5.2) * vec2(0.8, 0.45)) * 1.45
+              + 0.35 * sin(((p.x + eps) * 0.72 + plankSeed * 17.4) * 0.7 + plankSeed * 6.0);
+  float lx = smoothstep(0.15, 0.88, sin((q.y + warpX * 1.55 + knotRings) * 3.1));
+  float pNoiseZ = smoothstep(0.72, 0.96, vnoise2(vec2(p.x * 16.0 + plankSeed * 51.0, (p.z + eps) * 145.0)));
+  float pz2 = fract((p.z + eps + 10.0) / plankW);
+  float seamZ = -(1.0 - smoothstep(0.0, 0.009, min(pz2, 1.0 - pz2) * plankW)) * 0.003;
+  float qz2 = (p.z + eps + plankSeed * 6.7) * 5.2;
+  float l2 = smoothstep(0.15, 0.88, sin((qz2 + warp * 1.55 + knotRings) * 3.1));
+  float hx = seamHeight - pNoiseX * 0.0011 + lx * 0.00055;
+  float hz = seamZ      - pNoiseZ * 0.0011 + l2 * 0.00055;
+
+  normal = normalize(vec3((h0 - hx) / eps, 1.0, (h0 - hz) / eps));
+}
+
+// =====================================================================
+// Subtle Realistic Fingerprints on Outer Glass Wall!
+// Delicate concentric skin-oil ridge smudges catching morning highlights
+// =====================================================================
+void glassFingerprint(vec3 p, out float smudge, out vec3 normalOffset) {
+  smudge = 0.0;
+  normalOffset = vec3(0.0);
+  if (p.y < 0.25 || p.y > 0.96) return;
+
+  float theta = atan(p.z, p.x);
+  // 3 soft localized fingerprint contact pads positioned to catch morning window highlight
+  vec2 pads[3];
+  pads[0] = vec2( 2.02, 0.57); // front-left finger pad gliding right across window reflection!
+  pads[1] = vec2( 1.05, 0.65); // front-right finger pad catching specular edge
+  pads[2] = vec2( 1.58, 0.48); // subtle lower front thumb pad
+
+  for (int i = 0; i < 3; i++) {
+    float dAng = atan(sin(theta - pads[i].x), cos(theta - pads[i].x));
+    vec2 d = vec2(dAng * 0.39, (p.y - pads[i].y));
+    // Slight natural diagonal tilt of finger pad
+    float ca = (i == 2) ? 0.92 : 0.96;
+    float sa = (i == 2) ? 0.39 : -0.28;
+    vec2 dt = vec2(ca * d.x - sa * d.y, sa * d.x + ca * d.y);
+    // Elongated oval fingerprint shape
+    float distEll = length(dt * vec2(1.0, 0.78));
+    float env = exp(-distEll * distEll * 290.0);
+    if (env > 0.01) {
+      float swirl = fbm2(dt * 24.0 + float(i) * 7.3) * 3.8;
+      // Classic fine epidermal ridge arches (~0.5 mm spacing)
+      float ridgePhase = length(dt * vec2(1.0, 1.32) + vec2(0.0, 0.018)) * 310.0 + swirl;
+      float ridges = 0.5 + 0.5 * sin(ridgePhase);
+      ridges = smoothstep(0.28, 0.82, ridges);
+      float strength = (i == 2) ? 0.82 : 0.66;
+      smudge += env * (0.28 + 0.72 * ridges) * strength;
+      float tang = cos(ridgePhase) * env * 0.010;
+      normalOffset += vec3(-sin(theta), 0.35, cos(theta)) * tang;
+    }
+  }
+  smudge = clamp(smudge, 0.0, 1.0);
+}
+
+// =====================================================================
+// Full Room + Glass + Water + Pencil Intersection
+// =====================================================================
+void intersectScene(vec3 ro, vec3 rd, out float tBest, out int surfBest, out vec3 nBest, out vec3 pLocBest) {
+  tBest = INF;
+  surfBest = SURF_NONE;
+  nBest = vec3(0.0, 1.0, 0.0);
+  pLocBest = vec3(0.0);
+
+  // Tabletop top plane (y = 0) & front bevel edge
+  if (abs(rd.y) > 1e-6) {
+    float t = -ro.y / rd.y;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.x >= TABLE_X_MIN && p.x <= TABLE_X_MAX && p.z >= TABLE_Z_BACK && p.z <= TABLE_Z_FRONT) {
+        tBest = t; surfBest = SURF_TABLE; nBest = vec3(0.0, 1.0, 0.0);
+      }
+    }
+  }
+  // Table front apron face
+  if (abs(rd.z) > 1e-6) {
+    float t = (TABLE_Z_FRONT - ro.z) / rd.z;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.y <= 0.0 && p.y >= -TABLE_THICK && p.x >= TABLE_X_MIN && p.x <= TABLE_X_MAX) {
+        tBest = t; surfBest = SURF_TABLE; nBest = vec3(0.0, 0.0, 1.0);
+      }
+    }
+  }
+
+  // Back wall (warm matte plaster)
+  if (abs(rd.z) > 1e-6) {
+    float t = (ROOM_BACK_Z - ro.z) / rd.z;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.y >= -1.2 && p.y <= ROOM_CEIL_Y && p.x >= ROOM_LEFT_X && p.x <= ROOM_RIGHT_X) {
+        tBest = t; surfBest = SURF_WALL_BACK; nBest = vec3(0.0, 0.0, 1.0);
+      }
+    }
+  }
+
+  // Left wall with large morning window opening & crisp painted mullions
+  if (abs(rd.x) > 1e-6) {
+    float t = (ROOM_LEFT_X - ro.x) / rd.x;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.y >= -1.2 && p.y <= ROOM_CEIL_Y && p.z >= ROOM_BACK_Z && p.z <= ROOM_FRONT_Z) {
+        bool inWindow = (p.y > WIN_Y0 && p.y < WIN_Y1 && p.z > WIN_Z0 && p.z < WIN_Z1);
+        if (!inWindow) {
+          tBest = t; surfBest = SURF_WALL_LEFT; nBest = vec3(1.0, 0.0, 0.0);
+        } else {
+          // Thin architectural window mullions (creates recognizable reflections on glass!)
+          bool vMullion = abs(p.z - 0.02) < 0.042;
+          bool hMullion = abs(p.y - 1.48) < 0.038;
+          if (vMullion || hMullion) {
+            tBest = t; surfBest = SURF_WIN_FRAME; nBest = vec3(1.0, 0.0, 0.0);
+          }
+        }
+      }
+    }
+  }
+
+  // Right wall, ceiling & behind-camera fill wall
+  if (abs(rd.x) > 1e-6) {
+    float t = (ROOM_RIGHT_X - ro.x) / rd.x;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.y >= -1.2 && p.y <= ROOM_CEIL_Y && p.z >= ROOM_BACK_Z && p.z <= ROOM_FRONT_Z) {
+        tBest = t; surfBest = SURF_WALL_OTHER; nBest = vec3(-1.0, 0.0, 0.0);
+      }
+    }
+  }
+  if (abs(rd.y) > 1e-6) {
+    float t = (ROOM_CEIL_Y - ro.y) / rd.y;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.x >= ROOM_LEFT_X && p.x <= ROOM_RIGHT_X && p.z >= ROOM_BACK_Z && p.z <= ROOM_FRONT_Z) {
+        tBest = t; surfBest = SURF_WALL_OTHER; nBest = vec3(0.0, -1.0, 0.0);
+      }
+    }
+  }
+  if (abs(rd.z) > 1e-6) {
+    float t = (ROOM_FRONT_Z - ro.z) / rd.z;
+    if (t > EPS && t < tBest) {
+      vec3 p = ro + t * rd;
+      if (p.y >= -1.2 && p.y <= ROOM_CEIL_Y && p.x >= ROOM_LEFT_X && p.x <= ROOM_RIGHT_X) {
+        tBest = t; surfBest = SURF_WALL_OTHER; nBest = vec3(0.0, 0.0, -1.0);
+      }
+    }
+  }
+
+  // Glass tumbler + water + meniscus
+  intersectGlassAndWater(ro, rd, tBest, surfBest, nBest);
+
+  // Yellow wooden pencil leaning inside the glass
+  intersectPencil(ro, rd, tBest, surfBest, nBest, pLocBest);
+}
+
+// Shadow ray for opaque scene + optional glass shadow test
+bool occludedByOpaque(vec3 ro, vec3 rd, float maxDist) {
+  float t = maxDist; int s = SURF_NONE; vec3 n = vec3(0.0); vec3 pl = vec3(0.0);
+  intersectPencil(ro, rd, t, s, n, pl);
+  if (s != SURF_NONE) return true;
+  // Window mullions block sun slightly for soft architectural window frame shadows
+  if (abs(rd.x) > 1e-6) {
+    float tx = (ROOM_LEFT_X - ro.x) / rd.x;
+    if (tx > EPS && tx < maxDist) {
+      vec3 p = ro + tx * rd;
+      bool inWin = (p.y > WIN_Y0 && p.y < WIN_Y1 && p.z > WIN_Z0 && p.z < WIN_Z1);
+      if (!inWin) return true;
+      if (abs(p.z - 0.02) < 0.042 || abs(p.y - 1.48) < 0.038) return true;
+    }
+  }
+  // Table plane blocks upward rays from below
+  if (ro.y < -0.002 && rd.y > 1e-6) {
+    float ty = -ro.y / rd.y;
+    if (ty > EPS && ty < maxDist) return true;
+  }
+  return false;
+}
+
+bool occludedByGlass(vec3 ro, vec3 rd, float maxDist) {
+  float t = maxDist; int s = SURF_NONE; vec3 n = vec3(0.0);
+  intersectGlassAndWater(ro, rd, t, s, n);
+  return (s != SURF_NONE);
+}
+
+// Glass silhouette shadow opacity for soft sky window light (no caustic double-count)
+float glassSkyVisibility(vec3 ro, vec3 rd, float maxDist) {
+  float t = maxDist; int s = SURF_NONE; vec3 n = vec3(0.0);
+  intersectGlassAndWater(ro, rd, t, s, n);
+  if (s == SURF_NONE) return 1.0;
+  // Softly attenuated clear glass diffuse shadow for window ambient light
+  return 0.72;
+}
+
+// Evaluate subtle painted pencil graphic markings ("HB") along one hex face
+float pencilStampMask(vec3 pLoc) {
+  if (pLoc.z < 0.86 || pLoc.z > 1.18) return 0.0;
+  // Pick the upward-front-visible face so markings read subtly in hero view
+  vec2 nFace = vec2(-0.5, 0.8660254);
+  if (dot(normalize(pLoc.xy), nFace) < 0.90) return 0.0;
+  vec2 tang = vec2(-0.8660254, -0.5);
+  float u = dot(pLoc.xy, tang);
+  if (abs(u) > 0.011) return 0.0;
+  // Crisp understated decorative double rule + HB tick bars
+  float zNorm = (pLoc.z - 0.86) / 0.32;
+  float line = smoothstep(0.02, 0.03, zNorm) * (1.0 - smoothstep(0.06, 0.07, zNorm));
+  line += smoothstep(0.93, 0.94, zNorm) * (1.0 - smoothstep(0.97, 0.98, zNorm));
+  float bar1 = smoothstep(0.0085, 0.006, abs(u - 0.000)) * smoothstep(0.18, 0.20, zNorm) * (1.0 - smoothstep(0.80, 0.82, zNorm));
+  float dash = step(0.5, fract(zNorm * 14.0));
+  return clamp((line * 0.8 + bar1 * dash * 0.55) * smoothstep(0.012, 0.007, abs(u)), 0.0, 1.0);
+}
+
+// Main path integrator (stochastic hero-wavelength dispersion for real prismatic glass edges!)
+vec3 tracePath(vec3 ro, vec3 rd) {
+  vec3 radiance = vec3(0.0);
+  vec3 throughput = vec3(1.0);
+  int med = MED_AIR;
+  bool lastWasSpecular = true;
+  bool dispersed = false;
+
+  // Choose spectral channel for dispersion once a ray touches glass/water
+  float rc = rand();
+  int ch = (rc < 0.333333) ? 0 : ((rc < 0.666666) ? 1 : 2);
+  vec3 chMask = (ch == 0) ? vec3(3.0, 0.0, 0.0) : ((ch == 1) ? vec3(0.0, 3.0, 0.0) : vec3(0.0, 0.0, 3.0));
+
+  for (int bounce = 0; bounce < 10; bounce++) {
+    float tBest; int surf; vec3 nBest; vec3 pLoc;
+    intersectScene(ro, rd, tBest, surf, nBest, pLoc);
+
+    if (surf == SURF_NONE) {
+      // Only add sky directly on specular/camera/glass rays (diffuse rays already got exact Window Sky NEE!)
+      if (lastWasSpecular) {
+        radiance += throughput * sampleSky(rd);
+      }
+      break;
+    }
+
+    vec3 p = ro + tBest * rd;
+    throughput *= mediumTransmittance(med, tBest);
+
+    // =================================================================
+    // DIELECTRIC: Glass (IOR 1.5) & Water (IOR 1.333)
+    // =================================================================
+    if (surf >= SURF_GLASS_OUTER && surf <= SURF_WATER_TOP) {
+      int medOut, medIn;
+      float iorOut, iorIn;
+      getDielectricMedia(surf, medOut, medIn, iorOut, iorIn, ch);
+
+      // Subtle organic hand-blown glass waviness + delicate fingerprints on outer wall!
+      float fpSmudge = 0.0;
+      vec3 nPert = nBest;
+      if (surf == SURF_GLASS_OUTER && p.y > GLASS_HEEL_R + 0.01) {
+        vec3 fpN;
+        glassFingerprint(p, fpSmudge, fpN);
+        float glassWave = fbm2(vec2(atan(p.z, p.x) * 3.0, p.y * 5.0)) - 0.5;
+        vec3 tang = normalize(vec3(-p.z, 0.0, p.x));
+        nPert = normalize(nBest + fpN + tang * glassWave * 0.0045);
+      }
+
+      bool entering = dot(rd, nPert) < 0.0;
+      vec3 nf = entering ? nPert : -nPert;
+      float n1 = entering ? iorOut : iorIn;
+      float n2 = entering ? iorIn  : iorOut;
+      int nextMed = entering ? medIn : medOut;
+
+      // Subtle skin-oil haze scattering right on the fingerprint ridges (belli belirsiz!)
+      if (fpSmudge > 0.08 && med == MED_AIR && rand() < fpSmudge * 0.048) {
+        vec3 oilAlbedo = vec3(0.86, 0.88, 0.90);
+        // Quick window sky direct light so ridges gleam delicately against dark/light room
+        vec3 winPt = vec3(ROOM_LEFT_X + 0.01, mix(WIN_Y0, WIN_Y1, rand()), mix(WIN_Z0, WIN_Z1, rand()));
+        vec3 toW = winPt - p;
+        float distW = length(toW);
+        vec3 lw = toW / distW;
+        float nl = max(dot(nf, lw), 0.0);
+        if (nl > 0.0 && lw.x < -0.05) {
+          float areaW = (WIN_Y1 - WIN_Y0) * (WIN_Z1 - WIN_Z0);
+          float gWin = nl * (-lw.x) / (distW * distW + 1e-4);
+          radiance += throughput * oilAlbedo * INV_PI * sampleSky(lw) * areaW * gWin * 0.85;
+        }
+        // Plus subtle sun highlight glint on fingerprint ridges
+        if (dot(nf, uSunDir) > 0.0) {
+          radiance += throughput * oilAlbedo * INV_PI * uSunRadiant * dot(nf, uSunDir) * 0.14;
+        }
+        throughput *= oilAlbedo;
+        rd = sampleCosineHemisphere(nf);
+        ro = p + nf * EPS;
+        lastWasSpecular = false;
+        continue;
+      }
+
+      // Microfacet roughness: clean crystal glass is ~0.002; fingerprint ridges soften to ~0.085!
+      float surfRough = 0.0;
+      if (surf == SURF_GLASS_OUTER && fpSmudge > 0.02) {
+        surfRough = mix(0.002, 0.095, fpSmudge);
+      }
+
+      vec3 h = (surfRough > 0.004) ? sampleGGX(nf, surfRough) : nf;
+      if (dot(h, -rd) < 0.0) h = -h;
+      float cosI = clamp(dot(-rd, h), 0.0, 1.0);
+      float F = fresnelDielectric(cosI, n1, n2);
+
+      if (rand() < F) {
+        // Specular reflection (achromatic on outer air->glass so crisp window reflections stay clean!)
+        rd = reflect(rd, h);
+        ro = p + nf * EPS;
+      } else {
+        // Apply hero-wavelength spectral dispersion only on real refraction events!
+        if (!dispersed) {
+          throughput *= chMask;
+          dispersed = true;
+        }
+        vec3 refr = refract(rd, h, n1 / n2);
+        if (length(refr) < 0.001) {
+          rd = reflect(rd, h);
+          ro = p + nf * EPS;
+        } else {
+          rd = normalize(refr);
+          ro = p - nf * EPS;
+          med = nextMed;
+        }
+      }
+      lastWasSpecular = true;
+      continue;
+    }
+
+    // =================================================================
+    // OPAQUE SURFACES: Wood Table, Plaster Walls, Window Frame, Pencil
+    // =================================================================
+    vec3 nf = (dot(rd, nBest) < 0.0) ? nBest : -nBest;
+    vec3 albedo = vec3(0.5);
+    float rough = 0.6;
+    float metallic = 0.0;
+    vec3 F0 = vec3(0.04);
+    float specWeight = 1.0;
+
+    if (surf == SURF_TABLE) {
+      vec3 woodN;
+      woodMaterial(p, albedo, rough, woodN);
+      if (nf.y > 0.5) nf = woodN;
+      else { albedo *= 0.82; rough = 0.48; }
+      F0 = vec3(0.045); // satin oiled oak clearcoat sheen
+    } else if (surf == SURF_WALL_BACK) {
+      float plaster = fbm2(p.xy * 1.4) * 0.08 + vnoise2(p.xy * 18.0) * 0.025;
+      albedo = vec3(0.68, 0.65, 0.60) * (0.94 + plaster);
+      rough = 0.92;
+      specWeight = 0.15;
+    } else if (surf == SURF_WALL_LEFT || surf == SURF_WALL_OTHER) {
+      float plaster = fbm2(p.yz * 1.2 + p.x) * 0.06;
+      albedo = vec3(0.72, 0.69, 0.64) * (0.95 + plaster);
+      rough = 0.94;
+      specWeight = 0.1;
+    } else if (surf == SURF_WIN_FRAME) {
+      albedo = vec3(0.84, 0.82, 0.78);
+      rough = 0.45;
+      F0 = vec3(0.035);
+    } else if (surf == SURF_PENCIL_PAINT) {
+      // Classic school #2 yellow lacquer!
+      albedo = vec3(0.84, 0.51, 0.032);
+      float stamp = pencilStampMask(pLoc);
+      albedo = mix(albedo, vec3(0.08, 0.075, 0.065), stamp * 0.85);
+      // Slight subtle lacquer variation
+      albedo *= (0.96 + 0.08 * vnoise2(vec2(pLoc.z * 9.0, atan(pLoc.y, pLoc.x) * 3.0)));
+      rough = (med == MED_WATER) ? 0.14 : 0.24;
+      F0 = vec3(0.055);
+    } else if (surf == SURF_PENCIL_WOOD) {
+      // Exposed sharpened pinkish-tan cedar wood with fine longitudinal fibers
+      float ang = atan(pLoc.y, pLoc.x);
+      float grain = fbm2(vec2(ang * 14.0, pLoc.z * 28.0));
+      float stria = 0.5 + 0.5 * sin(ang * 36.0 + grain * 4.5);
+      albedo = mix(vec3(0.56, 0.34, 0.20), vec3(0.70, 0.46, 0.29), grain * 0.65 + stria * 0.35);
+      // Wet cedar wood inside water naturally darkens from internal scattering!
+      if (med == MED_WATER) { albedo *= 0.64; rough = 0.45; }
+      else rough = 0.72;
+      specWeight = 0.25;
+    } else if (surf == SURF_PENCIL_GRAPHITE) {
+      albedo = vec3(0.048, 0.048, 0.052);
+      rough = 0.34;
+      metallic = 0.62;
+      F0 = vec3(0.18, 0.18, 0.19);
+    } else if (surf == SURF_PENCIL_FERRULE) {
+      // Brushed warm brass ferrule with subtle circumferential micro-grooves
+      float brush = vnoise2(vec2(atan(pLoc.y, pLoc.x) * 4.0, pLoc.z * 320.0));
+      albedo = vec3(0.86, 0.67, 0.31) * (0.92 + 0.14 * brush);
+      // Iconic thin muted green-olive band in middle of brass ferrule
+      float zp = (pLoc.z - PENCIL_S_PAINT) / (PENCIL_S_FERR - PENCIL_S_PAINT);
+      if (abs(zp - 0.5) < 0.075) {
+        albedo = vec3(0.12, 0.20, 0.13);
+        metallic = 0.05;
+        rough = 0.32;
+        F0 = vec3(0.045);
+      } else {
+        metallic = 0.94;
+        rough = mix(0.20, 0.31, brush);
+        F0 = albedo;
+      }
+    } else if (surf == SURF_PENCIL_ERASER) {
+      float speck = vnoise2(vec2(pLoc.z * 110.0, atan(pLoc.y, pLoc.x) * 45.0));
+      albedo = mix(vec3(0.68, 0.26, 0.25), vec3(0.76, 0.35, 0.33), speck);
+      rough = 0.84;
+      specWeight = 0.12;
+    }
+
+    // Add real photon-mapped spectral caustics on the wooden tabletop!
+    if (surf == SURF_TABLE && nf.y > 0.5) {
+      vec3 cIrr = sampleCaustics(p.xz);
+      radiance += throughput * albedo * INV_PI * cIrr;
+    }
+
+    // Direct Light NEE 1: Soft Morning Sun Disk (handles opaque & glass shadows accurately!)
+    if (med == MED_AIR) {
+      vec3 wS = normalize(uSunDir);
+      vec3 uS = normalize(cross(abs(wS.y) < 0.9 ? vec3(0,1,0) : vec3(1,0,0), wS));
+      vec3 vS = cross(wS, uS);
+      float sr = sqrt(rand()) * 0.036;
+      float sa = rand() * TWO_PI;
+      vec3 lSun = normalize(wS + uS * (sr * cos(sa)) + vS * (sr * sin(sa)));
+      float NdotL = dot(nf, lSun);
+      if (NdotL > 0.0) {
+        vec3 sOrigin = p + nf * EPS;
+        bool blocked = occludedByOpaque(sOrigin, lSun, 12.0);
+        // For tabletop, glass sunlight is replaced cleanly by the exact photon caustic map!
+        if (!blocked && surf == SURF_TABLE && nf.y > 0.5) {
+          blocked = occludedByGlass(sOrigin, lSun, 12.0);
+        }
+        if (!blocked) {
+          vec3 V = -rd;
+          vec3 H = normalize(V + lSun);
+          float NdotV = max(dot(nf, V), 1e-4);
+          float NdotH = max(dot(nf, H), 0.0);
+          float VdotH = max(dot(V, H), 0.0);
+          vec3 F = fresnelSchlick(VdotH, F0);
+          vec3 spec = (ggxD(NdotH, rough) * ggxG1(NdotV, rough) * ggxG1(NdotL, rough) * F) / max(4.0 * NdotV * NdotL, 1e-4);
+          vec3 kD = (1.0 - F) * (1.0 - metallic);
+          vec3 brdf = kD * albedo * INV_PI + spec * specWeight;
+          // Sun NEE radiance
+          radiance += throughput * brdf * uSunRadiant * NdotL;
+        }
+      }
+
+      // Direct Light NEE 2: Large Soft Morning Window Area Light (smooth noise-free fill shadows!)
+      if (p.x > ROOM_LEFT_X + 0.02) {
+        vec3 winPt = vec3(ROOM_LEFT_X + 0.008, mix(WIN_Y0, WIN_Y1, rand()), mix(WIN_Z0, WIN_Z1, rand()));
+        vec3 toWin = winPt - p;
+        float dist2 = dot(toWin, toWin);
+        float dist = sqrt(dist2);
+        vec3 lWin = toWin / dist;
+        float NdotL = dot(nf, lWin);
+        float cosWin = -lWin.x;
+        if (NdotL > 0.0 && cosWin > 0.01) {
+          bool inMullion = abs(winPt.z - 0.02) < 0.042 || abs(winPt.y - 1.48) < 0.038;
+          if (!inMullion) {
+            vec3 sOrigin = p + nf * EPS;
+            if (!occludedByOpaque(sOrigin, lWin, dist - 0.02)) {
+              float gVis = glassSkyVisibility(sOrigin, lWin, dist - 0.02);
+              float winArea = (WIN_Y1 - WIN_Y0) * (WIN_Z1 - WIN_Z0);
+              vec3 skyL = sampleSky(lWin);
+              // Exclude direct sun disk from window sky sample so sun is not double-counted
+              float sd = max(dot(lWin, uSunDir), 0.0);
+              skyL -= uSunRadiant * 0.35 * smoothstep(0.9965, 0.9992, sd);
+              skyL = max(skyL, vec3(0.0));
+
+              vec3 V = -rd;
+              vec3 H = normalize(V + lWin);
+              float NdotV = max(dot(nf, V), 1e-4);
+              float NdotH = max(dot(nf, H), 0.0);
+              float VdotH = max(dot(V, H), 0.0);
+              vec3 F = fresnelSchlick(VdotH, F0);
+              vec3 spec = (ggxD(NdotH, rough) * ggxG1(NdotV, rough) * ggxG1(NdotL, rough) * F) / max(4.0 * NdotV * NdotL, 1e-4);
+              vec3 kD = (1.0 - F) * (1.0 - metallic);
+              vec3 brdf = kD * albedo * INV_PI + spec * specWeight;
+              radiance += throughput * brdf * skyL * gVis * (NdotL * cosWin * winArea / (dist2 + 1e-4));
+            }
+          }
+        }
+      }
+    }
+
+    // Indirect bounce sampling (diffuse vs GGX glossy)
+    vec3 V = -rd;
+    float NdotV = max(dot(nf, V), 1e-4);
+    float fAvg = dot(fresnelSchlick(NdotV, F0), vec3(0.3333)) * specWeight;
+    float pSpec = clamp(mix(fAvg, 1.0, metallic), 0.04, 0.96);
+    if (surf == SURF_WALL_BACK || surf == SURF_WALL_LEFT || surf == SURF_WALL_OTHER) pSpec = 0.0;
+
+    if (rand() < pSpec) {
+      vec3 H = sampleGGX(nf, rough);
+      vec3 L = reflect(-V, H);
+      if (dot(nf, L) <= 0.0) break;
+      float VdotH = max(dot(V, H), 1e-4);
+      float NdotH = max(dot(nf, H), 1e-4);
+      float NdotL = max(dot(nf, L), 1e-4);
+      vec3 F = fresnelSchlick(VdotH, F0);
+      float G = ggxG1(NdotV, rough) * ggxG1(NdotL, rough);
+      throughput *= (F * G * VdotH) / max(NdotV * NdotH, 1e-4) * (specWeight / pSpec);
+      rd = L;
+      ro = p + nf * EPS;
+      lastWasSpecular = true;
+    } else {
+      vec3 L = sampleCosineHemisphere(nf);
+      throughput *= (albedo * (1.0 - metallic)) / (1.0 - pSpec);
+      rd = L;
+      ro = p + nf * EPS;
+      lastWasSpecular = false;
+    }
+
+    // Russian roulette after bounce 4 (keeps dielectric glass paths intact!)
+    if (bounce >= 4) {
+      float pSurv = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.08, 0.95);
+      if (rand() > pSurv) break;
+      throughput /= pSurv;
+    }
+  }
+
+  // Firefly clamp (preserves sparkling bright highlights without single-pixel white spikes)
+  float maxRad = 22.0;
+  float l = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
+  if (l > maxRad) radiance *= maxRad / l;
+  if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
+
+  return radiance;
+}
+
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  rngState = pcgHash(uint(px.x) * 1973u + pcgHash(uint(px.y) * 9277u + pcgHash(uint(uFrame) * 26699u + 911u)));
+
+  // Sub-pixel tent jitter for silky-clean antialiasing
+  vec2 j = rand2();
+  vec2 tent;
+  tent.x = (j.x < 0.5) ? sqrt(2.0 * j.x) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * j.x);
+  tent.y = (j.y < 0.5) ? sqrt(2.0 * j.y) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * j.y);
+
+  vec2 uv = ((gl_FragCoord.xy + tent * 0.55) / uResolution) * 2.0 - 1.0;
+  float aspect = uResolution.x / uResolution.y;
+  vec3 rayDir = normalize(uCamForward + uv.x * aspect * uTanHalfFov * uCamRight + uv.y * uTanHalfFov * uCamUp);
+
+  // Thin-lens Depth of Field (soft realistic bokeh disk!)
+  vec3 rayOrig = uCamPos;
+  if (uAperture > 0.0005) {
+    float rL = sqrt(rand()) * uAperture;
+    float aL = rand() * TWO_PI;
+    vec3 lensOffset = uCamRight * (rL * cos(aL)) + uCamUp * (rL * sin(aL));
+    float cosRay = max(dot(rayDir, uCamForward), 0.1);
+    vec3 focusPt = uCamPos + rayDir * (uFocusDist / cosRay);
+    rayOrig = uCamPos + lensOffset;
+    rayDir = normalize(focusPt - rayOrig);
+  }
+
+  vec3 sampleCol = tracePath(rayOrig, rayDir);
+
+  if (uFrame <= 0) {
+    fragColor = vec4(sampleCol, 1.0);
+  } else {
+    vec3 prev = texelFetch(uPrevAccum, px, 0).rgb;
+    float w = 1.0 / float(uFrame + 1);
+    fragColor = vec4(mix(prev, sampleCol, w), 1.0);
+  }
+}
+`;
+
+// =====================================================================
+// Pass 3: Display Shader — Fitted ACES Filmic Tone Mapping (Stephen Hill)
+// + Subtle photographic vignette + exact sRGB + anti-banding dither
+// =====================================================================
+const DISPLAY_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uAccum;
+uniform float uExposure;
+out vec4 fragColor;
+
+// Stephen Hill's ACES fitted matrices (natural saturation for yellows & warm light!)
+const mat3 ACES_INPUT = mat3(
+  0.59719, 0.07600, 0.02840,
+  0.35458, 0.90834, 0.13383,
+  0.04823, 0.01566, 0.83777
+);
+const mat3 ACES_OUTPUT = mat3(
+   1.60475, -0.10208, -0.00327,
+  -0.53108,  1.10813, -0.07276,
+  -0.07367, -0.00605,  1.07602
+);
+
+vec3 rrtAndOdtFit(vec3 v) {
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return a / b;
+}
+
+vec3 acesFitted(vec3 col) {
+  col = ACES_INPUT * col;
+  col = rrtAndOdtFit(col);
+  col = ACES_OUTPUT * col;
+  return clamp(col, 0.0, 1.0);
+}
+
+vec3 linearToSRGB(vec3 c) {
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+float ditherHash(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+}
+
+void main() {
+  vec3 hdr = texture(uAccum, vUv).rgb;
+  // Exposure calibration (airy morning still-life balance)
+  hdr *= exp2(uExposure) * 1.28;
+
+  // Delicate photographic optical vignette
+  vec2 vc = (vUv - 0.5) * 2.0;
+  float vig = 1.0 - dot(vc, vc) * 0.075;
+  hdr *= vig;
+
+  vec3 ldr = acesFitted(max(hdr, vec3(0.0)));
+  vec3 srgb = linearToSRGB(ldr);
+  srgb += ditherHash(gl_FragCoord.xy) / 255.0;
+  fragColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
+}
+`;
+
+// =====================================================================
+// Shader & Framebuffer Helpers
+// =====================================================================
+function compileShader(type, src, label) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    console.error(`Shader compile error (${label}):`, log);
+    showError(`Shader derleme hatası (${label}):\n${log}`);
+    throw new Error(`Shader error in ${label}: ${log}`);
+  }
+  return s;
+}
+
+function createProgram(vsSrc, fsSrc, label) {
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc, `${label} VS`);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc, `${label} FS`);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(prog);
+    console.error(`Program link error (${label}):`, log);
+    showError(`Program link hatası (${label}):\n${log}`);
+    throw new Error(`Link error in ${label}: ${log}`);
+  }
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  return prog;
+}
+
+function createRenderTarget(w, h, useF32, linearFilter) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  const internalFormat = useF32 ? gl.RGBA32F : gl.RGBA16F;
+  const type = useF32 ? gl.FLOAT : gl.HALF_FLOAT;
+  const filter = (linearFilter && ((useF32 && extLinearFloat) || (!useF32 && extLinearHalf)))
+    ? gl.LINEAR : gl.NEAREST;
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, gl.RGBA, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    throw new Error(`Framebuffer incomplete (${status}) for ${useF32 ? 'RGBA32F' : 'RGBA16F'}`);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fbo, w, h };
+}
+
+function destroyTarget(rt) {
+  if (!rt) return;
+  gl.deleteTexture(rt.tex);
+  gl.deleteFramebuffer(rt.fbo);
+}
+
+// Compile programs
+let causticProg, traceProg, displayProg;
+try {
+  causticProg = createProgram(CAUSTIC_VS, CAUSTIC_FS, 'Caustic');
+  traceProg   = createProgram(FULLSCREEN_VS, PATHTRACE_FS, 'PathTrace');
+  displayProg = createProgram(FULLSCREEN_VS, DISPLAY_FS, 'Display');
+} catch (e) {
+  return;
+}
+
+const emptyVao = gl.createVertexArray();
+
+// Cache uniform locations
+const cLoc = {
+  seed: gl.getUniformLocation(causticProg, 'uSeed'),
+  photonCount: gl.getUniformLocation(causticProg, 'uPhotonCount'),
+  sunDir: gl.getUniformLocation(causticProg, 'uSunDir'),
+  sunRadiant: gl.getUniformLocation(causticProg, 'uSunRadiant'),
+  mapMin: gl.getUniformLocation(causticProg, 'uMapMin'),
+  mapMax: gl.getUniformLocation(causticProg, 'uMapMax'),
+  causticScale: gl.getUniformLocation(causticProg, 'uCausticScale'),
+};
+
+const tLoc = {
+  prevAccum: gl.getUniformLocation(traceProg, 'uPrevAccum'),
+  causticMap: gl.getUniformLocation(traceProg, 'uCausticMap'),
+  resolution: gl.getUniformLocation(traceProg, 'uResolution'),
+  frame: gl.getUniformLocation(traceProg, 'uFrame'),
+  causticFrames: gl.getUniformLocation(traceProg, 'uCausticFrames'),
+  causticScale: gl.getUniformLocation(traceProg, 'uCausticScale'),
+  causticMin: gl.getUniformLocation(traceProg, 'uCausticMin'),
+  causticMax: gl.getUniformLocation(traceProg, 'uCausticMax'),
+  camPos: gl.getUniformLocation(traceProg, 'uCamPos'),
+  camForward: gl.getUniformLocation(traceProg, 'uCamForward'),
+  camRight: gl.getUniformLocation(traceProg, 'uCamRight'),
+  camUp: gl.getUniformLocation(traceProg, 'uCamUp'),
+  tanHalfFov: gl.getUniformLocation(traceProg, 'uTanHalfFov'),
+  aperture: gl.getUniformLocation(traceProg, 'uAperture'),
+  focusDist: gl.getUniformLocation(traceProg, 'uFocusDist'),
+  sunDir: gl.getUniformLocation(traceProg, 'uSunDir'),
+  sunRadiant: gl.getUniformLocation(traceProg, 'uSunRadiant'),
+};
+
+const dLoc = {
+  accum: gl.getUniformLocation(displayProg, 'uAccum'),
+  exposure: gl.getUniformLocation(displayProg, 'uExposure'),
+};
+
+// Create Caustic photon map target
+let causticTarget = createRenderTarget(CAUSTIC_RES, CAUSTIC_RES, USE_F32_CAUSTIC, true);
+let accumTargets = [null, null];
+let pingPong = 0;
+
+// =====================================================================
+// Camera & Scene State
+// =====================================================================
+const DEFAULT_STATE = {
+  azimuth: 0.22,      // slight right angle for dynamic 3D perspective & caustics view
+  elevation: 0.33,    // ~19° gentle elevated still-life angle
+  distance: 3.85,
+  target: [0.24, 0.62, 0.0],
+  aperture: 0.022,
+  focusDist: 3.85,
+  exposure: 0.0,
+  sunElevDeg: 26.0,
+  sunAzimDeg: -18.0,
+};
+
+let cam = {
+  azimuth: DEFAULT_STATE.azimuth,
+  elevation: DEFAULT_STATE.elevation,
+  distance: DEFAULT_STATE.distance,
+  target: [...DEFAULT_STATE.target],
+};
+let params = {
+  aperture: DEFAULT_STATE.aperture,
+  focusDist: DEFAULT_STATE.focusDist,
+  exposure: DEFAULT_STATE.exposure,
+  sunElevDeg: DEFAULT_STATE.sunElevDeg,
+  sunAzimDeg: DEFAULT_STATE.sunAzimDeg,
+};
+
+let frameCount = 0;
+let causticFrames = 0;
+let paused = false;
+let lastTime = performance.now();
+let smoothMs = 16.7;
+let renderW = 0, renderH = 0;
+
+function vecNorm(v) {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1.0;
+  return [v[0]/l, v[1]/l, v[2]/l];
+}
+function vecCross(a, b) {
+  return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+}
+
+function getSunState() {
+  const el = params.sunElevDeg * Math.PI / 180;
+  const az = params.sunAzimDeg * Math.PI / 180;
+  // Morning sun shines from LEFT (-X), slightly BACK-LEFT (-Z) toward right-foreground (+X, +Z)
+  const dir = vecNorm([
+    -Math.cos(el) * Math.cos(az),
+     Math.sin(el),
+     Math.cos(el) * Math.sin(az)
+  ]);
+  // Warm golden morning sun radiance
+  const warm = Math.max(0, Math.min(1, (40 - params.sunElevDeg) / 28));
+  const radiant = [
+    5.4 + warm * 1.4,
+    4.6 + warm * 0.4,
+    3.5 - warm * 0.55
+  ];
+  return { dir, radiant };
+}
+
+function getCameraBasis() {
+  const ce = Math.cos(cam.elevation);
+  const se = Math.sin(cam.elevation);
+  const ca = Math.cos(cam.azimuth);
+  const sa = Math.sin(cam.azimuth);
+  const pos = [
+    cam.target[0] + cam.distance * ce * sa,
+    Math.max(0.08, cam.target[1] + cam.distance * se),
+    cam.target[2] + cam.distance * ce * ca,
+  ];
+  const fwd = vecNorm([cam.target[0] - pos[0], cam.target[1] - pos[1], cam.target[2] - pos[2]]);
+  const right = vecNorm(vecCross(fwd, [0, 1, 0]));
+  const up = vecCross(right, fwd);
+  return { pos, fwd, right, up };
+}
+
+function resetAccum() {
+  frameCount = 0;
+}
+
+function resetCaustics() {
+  causticFrames = 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, causticTarget.fbo);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  resetAccum();
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.max(2, Math.floor(window.innerWidth * dpr));
+  const h = Math.max(2, Math.floor(window.innerHeight * dpr));
+  if (w === renderW && h === renderH) return;
+  renderW = w; renderH = h;
+  canvas.width = w;
+  canvas.height = h;
+  destroyTarget(accumTargets[0]);
+  destroyTarget(accumTargets[1]);
+  accumTargets[0] = createRenderTarget(w, h, USE_F32_ACCUM, false);
+  accumTargets[1] = createRenderTarget(w, h, USE_F32_ACCUM, false);
+  pingPong = 0;
+  resetAccum();
+}
+
+window.addEventListener('resize', resize);
+resize();
+resetCaustics();
+
+// =====================================================================
+// Controls & Pointer Interaction
+// =====================================================================
+function formatAperture(a) {
+  if (a <= 0.001) return '∞ (Net)';
+  const f = Math.max(1.2, Math.min(22, 0.072 / a));
+  return `f/${f.toFixed(1)}`;
+}
+function syncUI() {
+  apertureSlider.value = params.aperture;
+  focusSlider.value = params.focusDist;
+  exposureSlider.value = params.exposure;
+  sunElevSlider.value = params.sunElevDeg;
+  sunAzimSlider.value = params.sunAzimDeg;
+  apertureVal.textContent = formatAperture(params.aperture);
+  focusVal.textContent = params.focusDist.toFixed(2);
+  exposureVal.textContent = (params.exposure >= 0 ? '+' : '') + params.exposure.toFixed(2);
+  sunElevVal.textContent = `${params.sunElevDeg.toFixed(0)}°`;
+  sunAzimVal.textContent = `${params.sunAzimDeg.toFixed(0)}°`;
+}
+syncUI();
+
+panelToggle.addEventListener('click', () => {
+  panel.classList.toggle('collapsed');
+});
+
+apertureSlider.addEventListener('input', () => {
+  params.aperture = parseFloat(apertureSlider.value);
+  apertureVal.textContent = formatAperture(params.aperture);
+  resetAccum();
+});
+focusSlider.addEventListener('input', () => {
+  params.focusDist = parseFloat(focusSlider.value);
+  focusVal.textContent = params.focusDist.toFixed(2);
+  resetAccum();
+});
+exposureSlider.addEventListener('input', () => {
+  params.exposure = parseFloat(exposureSlider.value);
+  exposureVal.textContent = (params.exposure >= 0 ? '+' : '') + params.exposure.toFixed(2);
+});
+sunElevSlider.addEventListener('input', () => {
+  params.sunElevDeg = parseFloat(sunElevSlider.value);
+  sunElevVal.textContent = `${params.sunElevDeg.toFixed(0)}°`;
+  resetCaustics();
+});
+sunAzimSlider.addEventListener('input', () => {
+  params.sunAzimDeg = parseFloat(sunAzimSlider.value);
+  sunAzimVal.textContent = `${params.sunAzimDeg.toFixed(0)}°`;
+  resetCaustics();
+});
+
+function togglePause() {
+  paused = !paused;
+  pauseBtn.textContent = paused ? 'Devam' : 'Duraklat';
+  statusDot.classList.toggle('paused', paused);
+}
+pauseBtn.addEventListener('click', togglePause);
+
+function resetAll() {
+  cam.azimuth = DEFAULT_STATE.azimuth;
+  cam.elevation = DEFAULT_STATE.elevation;
+  cam.distance = DEFAULT_STATE.distance;
+  cam.target = [...DEFAULT_STATE.target];
+  params = { ...DEFAULT_STATE };
+  delete params.azimuth; delete params.elevation; delete params.distance; delete params.target;
+  syncUI();
+  resetCaustics();
+}
+resetBtn.addEventListener('click', resetAll);
+
+saveBtn.addEventListener('click', () => {
+  renderDisplayPass();
+  const link = document.createElement('a');
+  link.download = `sabah-isigi-${frameCount}spp.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+// Mouse / Touch orbit + zoom + pan
+let dragging = false;
+let panMode = false;
+let lastX = 0, lastY = 0;
+let activePointers = new Map();
+let lastPinchDist = 0;
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1) {
+    dragging = true;
+    panMode = (e.button === 2 || e.shiftKey);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  } else if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!activePointers.has(e.pointerId)) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (lastPinchDist > 0) {
+      const ratio = lastPinchDist / Math.max(d, 1);
+      cam.distance = Math.max(1.25, Math.min(5.8, cam.distance * ratio));
+      params.focusDist = cam.distance;
+      focusSlider.value = params.focusDist;
+      focusVal.textContent = params.focusDist.toFixed(2);
+      resetAccum();
+    }
+    lastPinchDist = d;
+    return;
+  }
+
+  if (!dragging) return;
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  lastX = e.clientX;
+  lastY = e.clientY;
+
+  if (dx === 0 && dy === 0) return;
+
+  if (panMode) {
+    const { right, up } = getCameraBasis();
+    const s = cam.distance * 0.0014;
+    cam.target[0] -= right[0] * dx * s - up[0] * dy * s;
+    cam.target[1] -= right[1] * dx * s - up[1] * dy * s;
+    cam.target[2] -= right[2] * dx * s - up[2] * dy * s;
+    cam.target[0] = Math.max(-1.4, Math.min(2.2, cam.target[0]));
+    cam.target[1] = Math.max(0.15, Math.min(1.4, cam.target[1]));
+    cam.target[2] = Math.max(-1.1, Math.min(1.2, cam.target[2]));
+  } else {
+    cam.azimuth -= dx * 0.0062;
+    cam.elevation = Math.max(0.03, Math.min(1.38, cam.elevation + dy * 0.0055));
+  }
+  resetAccum();
+});
+
+function endPointer(e) {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) lastPinchDist = 0;
+  if (activePointers.size === 0) dragging = false;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const factor = Math.exp(e.deltaY * 0.0011);
+  cam.distance = Math.max(1.25, Math.min(5.8, cam.distance * factor));
+  params.focusDist = cam.distance;
+  focusSlider.value = params.focusDist;
+  focusVal.textContent = params.focusDist.toFixed(2);
+  resetAccum();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'r' || e.key === 'R') resetAll();
+  else if (e.key === ' ') { e.preventDefault(); togglePause(); }
+  else if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
+});
+
+// =====================================================================
+// Render Passes
+// =====================================================================
+function renderCausticPass(sun) {
+  if (causticFrames >= MAX_CAUSTIC_PASSES) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, causticTarget.fbo);
+  gl.viewport(0, 0, CAUSTIC_RES, CAUSTIC_RES);
+  gl.useProgram(causticProg);
+  gl.bindVertexArray(emptyVao);
+
+  gl.enable(gl.BLEND);
+  gl.blendEquation(gl.FUNC_ADD);
+  gl.blendFunc(gl.ONE, gl.ONE);
+
+  gl.uniform1i(cLoc.seed, causticFrames + 1);
+  gl.uniform1i(cLoc.photonCount, PHOTONS_PER_PASS);
+  gl.uniform3fv(cLoc.sunDir, sun.dir);
+  gl.uniform3fv(cLoc.sunRadiant, sun.radiant);
+  gl.uniform2fv(cLoc.mapMin, CAUSTIC_MIN);
+  gl.uniform2fv(cLoc.mapMax, CAUSTIC_MAX);
+  gl.uniform1f(cLoc.causticScale, CAUSTIC_F16_SCALE);
+
+  gl.drawArrays(gl.POINTS, 0, PHOTONS_PER_PASS);
+
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  causticFrames++;
+}
+
+function renderPathTracePass(sun) {
+  const prevIdx = pingPong;
+  const nextIdx = 1 - pingPong;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumTargets[nextIdx].fbo);
+  gl.viewport(0, 0, renderW, renderH);
+  gl.useProgram(traceProg);
+  gl.bindVertexArray(emptyVao);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, accumTargets[prevIdx].tex);
+  gl.uniform1i(tLoc.prevAccum, 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, causticTarget.tex);
+  gl.uniform1i(tLoc.causticMap, 1);
+
+  const cb = getCameraBasis();
+  gl.uniform2f(tLoc.resolution, renderW, renderH);
+  gl.uniform1i(tLoc.frame, frameCount);
+  gl.uniform1i(tLoc.causticFrames, causticFrames);
+  gl.uniform1f(tLoc.causticScale, CAUSTIC_F16_SCALE);
+  gl.uniform2fv(tLoc.causticMin, CAUSTIC_MIN);
+  gl.uniform2fv(tLoc.causticMax, CAUSTIC_MAX);
+
+  gl.uniform3fv(tLoc.camPos, cb.pos);
+  gl.uniform3fv(tLoc.camForward, cb.fwd);
+  gl.uniform3fv(tLoc.camRight, cb.right);
+  gl.uniform3fv(tLoc.camUp, cb.up);
+  gl.uniform1f(tLoc.tanHalfFov, Math.tan(18.5 * Math.PI / 180)); // 37° vertical FOV (~55mm lens)
+  gl.uniform1f(tLoc.aperture, params.aperture);
+  gl.uniform1f(tLoc.focusDist, params.focusDist);
+
+  gl.uniform3fv(tLoc.sunDir, sun.dir);
+  gl.uniform3fv(tLoc.sunRadiant, sun.radiant);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  pingPong = nextIdx;
+  frameCount++;
+}
+
+function renderDisplayPass() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, renderW, renderH);
+  gl.useProgram(displayProg);
+  gl.bindVertexArray(emptyVao);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, accumTargets[pingPong].tex);
+  gl.uniform1i(dLoc.accum, 0);
+  gl.uniform1f(dLoc.exposure, params.exposure);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Pre-warm caustic map with a small burst so even frame 1 already shows gorgeous caustics!
+const initSun = getSunState();
+for (let i = 0; i < 6; i++) renderCausticPass(initSun);
+
+let uiTimer = 0;
+function loop(now) {
+  const dt = now - lastTime;
+  lastTime = now;
+  smoothMs = smoothMs * 0.9 + dt * 0.1;
+
+  const sun = getSunState();
+  if (!paused) {
+    // Run 2 photon passes early on for rapid crisp caustic convergence, then 1 per frame
+    const pPasses = causticFrames < 60 ? 2 : 1;
+    for (let i = 0; i < pPasses; i++) renderCausticPass(sun);
+    renderPathTracePass(sun);
+  }
+  renderDisplayPass();
+
+  uiTimer += dt;
+  if (uiTimer > 120) {
+    uiTimer = 0;
+    sampleStat.textContent = `${frameCount} kare`;
+    const totalPhotons = causticFrames * PHOTONS_PER_PASS;
+    photonStat.textContent = totalPhotons >= 1e6
+      ? `${(totalPhotons / 1e6).toFixed(2)}M foton`
+      : `${Math.round(totalPhotons / 1000)}K foton`;
+    fpsStat.textContent = `${smoothMs.toFixed(1)} ms`;
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

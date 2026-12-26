@@ -1,0 +1,31 @@
+You are reviewing the physics of a small WebGL2 renderer. It draws a glass of water with a yellow pencil on a wooden table, lit by a large window. The author is anonymous. Comments were removed from the code on purpose, so do not take missing comments as a flaw.
+
+Attached:
+- code.txt: the complete HTML file
+- opening.jpg: the default view after about 60 seconds of rendering
+- close-up.jpg: a closer view of the same scene
+
+Score these four items. Ask only two questions for each: is the effect present, and is it free of visible errors? Do not reward one method over another. A shortcut that looks right and causes no visible error can still get full points, but you must list it.
+
+1. Refraction (0-10): light bends in glass (IOR about 1.5) and water (IOR about 1.33), and what is seen through them shifts accordingly.
+2. Caustics (0-8): the glass and water focus light into bright patterns on the table.
+3. Fresnel (0-6): reflections on glass and water get stronger at grazing angles.
+4. Soft shadows (0-6): shadows have soft edges and are not solid black.
+
+Rules:
+- Base every point you take off on something specific: quote the line of code, or say where it is in the image.
+- If you are not sure about something, say so instead of guessing.
+- Do not score realism, style, speed, completeness or code quality. If an object is missing or broken, mention it, but take points off only where it affects one of the four items.
+- Do not guess who or what wrote the code.
+
+Answer in this format:
+
+| Item | Score | Reason |
+|---|---|---|
+| Refraction | ?/10 | |
+| Caustics | ?/8 | |
+| Fresnel | ?/6 | |
+| Soft shadows | ?/6 | |
+| Total | ?/30 | |
+
+Then add two short lists: "Physics errors found" and "Shortcuts found", each with the code behind it.

@@ -1,0 +1,19 @@
+| Item | Score | Reason |
+|---|---|---|
+| Refraction | 8/10 | Present and mostly correct: `iorOf` gives 1.5 / 1.333, Snell via `refract(rd, nf, etaI/etaT)` with medium-gated nested interfaces (`intersectVessel`), Beer–Lambert `exp(-ABS_GLASS*t)` / `exp(-ABS_WATER*t)`, thick base (`Y_BASE=0.29`). Both images show the pencil kinking and offsetting at the waterline, the submerged shaft magnified, the tip distorted through the base, and the table grain lensed through the cylinder. **−2:** the fingerprint micro-normal is orders of magnitude too strong, so the smudge patches refract like frosted/opaque dirt instead of a faint oily film: `return normalize(n - tang*dPhi*0.011 - vec3(0,1,0)*dY*0.011);` where `dPhi` comes from `sin(rr*250…)`/`sin(rr*285…)` sampled at 0.0035 → offsets of order ±3 before normalize (tens of degrees of tilt). Visibly, the close-up shows two grey-brown discs that hide the pencil behind them (~mid-front of the glass), and the opening shows dark teal ovals + frosted streaks on the right wall. |
+| Caustics | 8/8 | Present. Caustic next-event estimation: sample a point on the outer wall, refract deterministically through the stack to the window (`sampleCausticPath`, `trans *= 1.0-Fi`, `if(!reachedSky) return 0`), MIS-combined with BSDF sampling (`powerHeur(pdfQ,pdfB)`, `cPure/cPdfQ`). Images: a broad bright focused band with filaments hugging the shadow side of the base (opening, right of the glass; close-up, warm streak right of the heel), correctly replacing the blocked direct window light. No visible caustic artifact. |
+| Fresnel | 6/6 | Present. Exact `fresnelDielectric` (rs/rp, TIR→1) for glass/water branch choice, Schlick `fresnelSchlick` for opaque. Images: strong grazing reflections of the window on the rim/silhouette (opening top-center bars; close-up left white blob), water surface acting as a mirror toward the far edge, bright edge highlights. No visible error. |
+| Soft shadows | 6/6 | Present. The window is a sampled area light (`lp = vec3(WIN_X+0.025, ly, lz)` with MIS `powerHeur(pdfL,pdfB)`), giving distance-dependent penumbrae; shadow interiors are filled by indirect window/sky light. Images: gradual lit→shadow transition across the table (close-up left→right), wood grain clearly visible inside the glass/pencil shadow, nothing solid black. No visible error. |
+| Total | 28/30 | |
+
+**Physics errors found**
+
+- Fingerprint normal amplitude is unphysically large, turning smudges into opaque-looking refractive blobs: `fingerprintNormal` uses `dPhi*0.011`, `dY*0.011` with ridge terms `sin(rr*250…)`/`sin(rr*285…)` and a 0.0035 finite difference → normal tilts of tens of degrees. Visible as the two pencil-hiding discs in the close-up and the dark teal ovals/frosted streaks on the right wall in the opening. (−2 on Refraction.) I'm not fully certain whether the teal ovals are TIR patches or the same smudge, but both trace to this perturbation.
+
+**Shortcuts found** (look right, no other visible error; listed as required)
+
+- Caustics are a deterministic refract-only chain from one sampled outer-wall point to the window; TIR-path and reflective caustics are dropped (`if (dot(rt,rt)<0.25){ trans=vec3(0); break; }`), and only the table receives them (`tableCaustic`, 4 stratified samples).
+- No separate sun: the window sky carries a baked sun glow and foliage (`skyRadiance`), so all shadow softness comes from area sampling.
+- Ideal smooth cones/disks for the vessel; the water surface is a flat disk with no meniscus (`diskHit(ro, rd, Y_WATER, …)`).
+- No dispersion (single IOR per medium); fingerprints add only a tiny Fresnel boost (`F = clamp(F + 0.008*fp*(1.0-F), …)`).
+- Firefly clamp `if (lum > 36.0) L *= 36.0/lum;` and a post-process 5×5 range-weighted bilateral filter in `dispFrag` (convenience denoise, not light transport).
